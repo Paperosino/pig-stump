@@ -1,0 +1,45 @@
+#pragma once
+#include <QColor>
+#include <QImage>
+#include <QPointF>
+#include <QVector>
+#include <QWidget>
+
+class Canvas : public QWidget {
+    Q_OBJECT
+public:
+    enum class Tool { Pen, Line, Arrow, Rectangle, Ellipse, Picker };
+    explicit Canvas(QWidget *parent = nullptr);
+    bool load(const QString &path, QString *error = nullptr);
+    bool save(const QString &path, QString *error = nullptr);
+    QImage image() const { return m_image; }
+    void setTool(Tool tool);
+    void setColor(const QColor &color) { m_color = color; }
+    void setWidth(int width) { m_width = width; }
+    void undo();
+    void redo();
+    bool modified() const { return m_modified; }
+    QString filePath() const { return m_path; }
+    QSize minimumSizeHint() const override { return {240, 180}; }
+signals:
+    void colorPicked(const QColor &color);
+    void statusChanged();
+protected:
+    void paintEvent(QPaintEvent *) override;
+    void mousePressEvent(QMouseEvent *) override;
+    void mouseMoveEvent(QMouseEvent *) override;
+    void mouseReleaseEvent(QMouseEvent *) override;
+private:
+    QPointF mapPoint(const QPointF &point) const;
+    QRectF imageRect() const;
+    void drawMark(QImage &image, const QPointF &end);
+    void pushUndo();
+    QImage m_image, m_before;
+    QVector<QImage> m_undo, m_redo;
+    QString m_path;
+    Tool m_tool = Tool::Pen;
+    QColor m_color = QColor("#ff5454");
+    int m_width = 4;
+    bool m_dragging = false, m_modified = false;
+    QPointF m_start, m_last;
+};

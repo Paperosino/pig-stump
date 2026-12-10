@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Pig Stump
+Comment=View and annotate screenshots
+Comment[ru]=Просмотр и редактирование снимков экрана
+Exec=pig-stump %f
+Icon=accessories-screenshot
+Terminal=false
+Categories=Graphics;Viewer;
+MimeType=image/png;image/jpeg;image/webp;
+StartupWMClass=pig-stump
