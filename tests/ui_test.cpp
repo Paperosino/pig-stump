@@ -5,6 +5,12 @@
 class UiTest : public QObject {
  Q_OBJECT
 private slots:
+ void accessibilitySettings(){
+  QTemporaryDir tmp;QVERIFY(tmp.isValid());const auto previous=qgetenv("XDG_CONFIG_HOME");qputenv("XDG_CONFIG_HOME",tmp.path().toUtf8());QVERIFY(QDir().mkpath(tmp.filePath("hics")));
+  QFile config(tmp.filePath("hics/shell.json"));QVERIFY(config.open(QIODevice::WriteOnly));config.write(R"({"appearance":{"highContrast":true,"reducedMotion":true}})");config.close();
+  {Window window(QString{});QVERIFY(window.styleSheet().contains("#ffff00"));QVERIFY(window.centralWidget()->graphicsEffect()==nullptr);}
+  if(previous.isNull())qunsetenv("XDG_CONFIG_HOME");else qputenv("XDG_CONFIG_HOME",previous);
+ }
  void narrowToolbarScrollsByDragging(){
   Window window(QString{});window.resize(500,500);window.show();QTest::qWait(250);
   auto area=window.findChild<QScrollArea*>();QVERIFY(area);
