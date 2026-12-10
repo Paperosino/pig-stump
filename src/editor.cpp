@@ -40,7 +40,8 @@ QPointF Canvas::mapPoint(const QPointF &p) const {
 void Canvas::paintEvent(QPaintEvent *) {
     QPainter p(this); p.fillRect(rect(), parentWidget() ? parentWidget()->palette().color(QPalette::Window) : palette().color(QPalette::Window)); p.setRenderHint(QPainter::Antialiasing); QPainterPath clip; clip.addRoundedRect(QRectF(rect()),16,16); p.setClipPath(clip); p.fillRect(rect(),palette().color(QPalette::Window));
     if(m_image.isNull()) return;
-    p.setRenderHint(QPainter::SmoothPixmapTransform); p.drawImage(imageRect(),m_image);
+    p.setRenderHint(QPainter::SmoothPixmapTransform); const auto target=imageRect();p.drawImage(target,m_image);
+    if(m_dragging && m_tool!=Tool::Pen){p.save();p.translate(target.topLeft());p.scale(target.width()/m_image.width(),target.height()/m_image.height());paintMark(p,m_last);p.restore();}
 }
 void Canvas::pushUndo() { m_undo.append(m_image); while(m_undo.size()>1 && (m_undo.size()>20 || qint64(m_undo.size())*m_image.sizeInBytes()>128*1024*1024))m_undo.removeFirst(); m_redo.clear(); }
 void Canvas::undo(){ if(m_undo.isEmpty())return; m_redo.append(m_image);m_image=m_undo.takeLast();m_modified=true;update();emit statusChanged(); }
@@ -49,11 +50,12 @@ void Canvas::mousePressEvent(QMouseEvent *e){
     if(e->button()!=Qt::LeftButton || m_image.isNull() || !imageRect().contains(e->position()))return;
     auto pt=mapPoint(e->position());
     if(m_tool==Tool::Picker){ m_color=m_image.pixelColor(pt.toPoint());emit colorPicked(m_color);return; }
-    pushUndo();m_before=m_image;m_start=m_last=pt;m_dragging=true;
+    pushUndo();m_start=m_last=pt;m_dragging=true;
     if(m_tool==Tool::Pen){drawMark(m_image,pt);update();}
 }
-void Canvas::drawMark(QImage &image, const QPointF &end){
-    QPainter p(&image);p.setRenderHint(QPainter::Antialiasing);p.setPen(QPen(m_color,m_width,Qt::SolidLine,Qt::RoundCap,Qt::RoundJoin));
+void Canvas::drawMark(QImage &image, const QPointF &end){ QPainter p(&image);paintMark(p,end); }
+void Canvas::paintMark(QPainter &p, const QPointF &end){
+    p.setRenderHint(QPainter::Antialiasing);p.setPen(QPen(m_color,m_width,Qt::SolidLine,Qt::RoundCap,Qt::RoundJoin));
     const QRectF r=QRectF(m_start,end).normalized();
     switch(m_tool){
     case Tool::Pen:p.drawLine(m_last,end);break;
@@ -64,5 +66,5 @@ void Canvas::drawMark(QImage &image, const QPointF &end){
     case Tool::Picker:break;
     }
 }
-void Canvas::mouseMoveEvent(QMouseEvent *e){if(!m_dragging)return;const auto pt=mapPoint(e->position());if(m_tool!=Tool::Pen)m_image=m_before.copy();drawMark(m_image,pt);m_last=pt;update();}
-void Canvas::mouseReleaseEvent(QMouseEvent *e){if(e->button()!=Qt::LeftButton || !m_dragging)return;mouseMoveEvent(e);m_dragging=false;m_before=QImage();m_modified=true;emit statusChanged();}
+void Canvas::mouseMoveEvent(QMouseEvent *e){if(!m_dragging)return;const auto pt=mapPoint(e->position());if(m_tool==Tool::Pen)drawMark(m_image,pt);m_last=pt;update();}
+void Canvas::mouseReleaseEvent(QMouseEvent *e){if(e->button()!=Qt::LeftButton || !m_dragging)return;const auto pt=mapPoint(e->position());drawMark(m_image,pt);m_dragging=false;m_modified=true;update();emit statusChanged();}

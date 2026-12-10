@@ -5,6 +5,8 @@
 #include <QVector>
 #include <QWidget>
 
+class QPainter;
+
 class Canvas : public QWidget {
     Q_OBJECT
 public:
@@ -33,8 +35,9 @@ private:
     QPointF mapPoint(const QPointF &point) const;
     QRectF imageRect() const;
     void drawMark(QImage &image, const QPointF &end);
+    void paintMark(QPainter &painter, const QPointF &end);
     void pushUndo();
-    QImage m_image, m_before;
+    QImage m_image;
     QVector<QImage> m_undo, m_redo;
     QString m_path;
     Tool m_tool = Tool::Pen;
