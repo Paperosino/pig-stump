@@ -7,6 +7,7 @@
 
 #include "editor.hpp"
 #include "motion.hpp"
+#include "pagecounter.hpp"
 #include "pageedge.hpp"
 
 #include <QElapsedTimer>
@@ -34,6 +35,7 @@ public:
             updateEdgeState();
         });
 
+        m_counter = new PageCounter(this);
         m_prev = new PageEdge(false, this);
         m_next = new PageEdge(true, this);
         connect(m_prev, &PageEdge::activated, this, [this] { step(-1); });
@@ -42,9 +44,6 @@ public:
         m_slide.setStiffness(240);
         m_slide.setDamping(0.86);
         connect(&m_slide, &motion::Spring::valueChanged, this, [this](qreal) { layoutEntry(); });
-        m_badge.setStiffness(320);
-        m_badge.setDamping(0.8);
-        connect(&m_badge, &motion::Spring::valueChanged, this, qOverload<>(&QWidget::update));
 
         // Mouse movement only reveals the controls; a timeout hides them again.
         m_idle.setInterval(1600);
@@ -120,7 +119,7 @@ public:
     void setReducedMotion(bool reduced) {
         m_reduced = reduced;
         m_slide.setReducedMotion(reduced);
-        m_badge.setReducedMotion(reduced);
+        m_counter->setReducedMotion(reduced);
         m_prev->setReducedMotion(reduced);
         m_next->setReducedMotion(reduced);
     }
@@ -129,6 +128,7 @@ public:
         m_onSurface = onSurface;
         m_prev->setColors(surface, onSurface);
         m_next->setColors(surface, onSurface);
+        m_counter->setColors(surface, onSurface);
         update();
     }
 
@@ -249,30 +249,6 @@ protected:
             }
             painter.setOpacity(1.0);
         }
-        // Page badge: "2 / 5" with the shell's blob-like pill.
-        if (m_paths.size() > 1) {
-            const qreal reveal = m_badge.value();
-            if (reveal > 0.02) {
-                painter.setOpacity(reveal);
-                const QString text = QString("%1 / %2").arg(m_index + 1).arg(m_paths.size());
-                QFont font = painter.font();
-                font.setPointSizeF(font.pointSizeF() * 1.02);
-                font.setBold(true);
-                painter.setFont(font);
-                const QFontMetricsF metrics(font);
-                const qreal padX = 13, padY = 6;
-                const QRectF pill(22, height() - metrics.height() - padY * 2 - 22,
-                                  metrics.horizontalAdvance(text) + padX * 2, metrics.height() + padY * 2);
-                QColor blob = m_surface;
-                blob.setAlphaF(0.86);
-                painter.setPen(Qt::NoPen);
-                painter.setBrush(blob);
-                painter.drawRoundedRect(pill, pill.height() / 2, pill.height() / 2);
-                painter.setPen(m_onSurface);
-                painter.drawText(pill, Qt::AlignCenter, text);
-            }
-            painter.setOpacity(1.0);
-        }
     }
 
 public:
@@ -301,10 +277,9 @@ public:
         } else {
             m_slide.reset(direction);
             m_slide.setTarget(0);
-            m_badge.reset(0.0);
         }
-        m_badge.setTarget(1.0);
         layoutEntry();
+        m_counter->setPages(m_index, m_paths.size());
         updateEdgeState();
         emit changed();
         emit statusChanged();
@@ -336,6 +311,7 @@ private:
         // The canvas is a child widget: setWindowOpacity would apply to a window
         // and silently do nothing here. The slide animation moves it instead.
         m_canvas->setGeometry(area.toRect());
+        m_counter->placeUnder(area.toRect());
     }
     void reveal() {
         m_pointerInside = true;
@@ -348,8 +324,12 @@ private:
         const bool suppressed = m_editing || m_dragging || !m_pointerInside;
         m_prev->setSuppressed(suppressed);
         m_next->setSuppressed(suppressed);
+        m_counter->setPages(m_index, m_paths.size());
         m_prev->setRevealed(m_pointerInside);
         m_next->setRevealed(m_pointerInside);
+        // The counter shares the reveal: visible while the pointer is active,
+        // faded out on idle and while editing.
+        m_counter->setRevealed(m_pointerInside && !m_editing);
         m_prev->setAvailable(m_paths.size() > 1);
         m_next->setAvailable(m_paths.size() > 1);
     }
@@ -367,8 +347,9 @@ private:
 
     Canvas *m_canvas = nullptr;
     PageEdge *m_prev = nullptr;
+    PageCounter *m_counter = nullptr;
     PageEdge *m_next = nullptr;
-    motion::Spring m_slide, m_badge;
+    motion::Spring m_slide;
     QTimer m_idle;
     QStringList m_paths, m_seen;
     QList<QImage> m_images;

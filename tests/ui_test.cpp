@@ -62,8 +62,34 @@ private slots:
   {QMouseEvent move(QEvent::MouseMove,QPointF(450,400),QPointF(450,400),Qt::NoButton,Qt::NoButton,Qt::NoModifier);QApplication::sendEvent(carousel,&move);}
   QTest::qWait(500);
   for(auto edge:window.findChildren<PageEdge*>())QVERIFY(edge->isEnabled() && edge->opacity()>0.9);
+  {
+   // Buttons must keep their Material surface: a subclass that draws itself
+   // loses the stylesheet fill unless it renders the whole control.
+   auto primary=window.findChildren<ExpressiveButton*>();
+   QVERIFY(!primary.isEmpty());
+   ExpressiveButton *button=nullptr;
+   for(auto b:primary)if(b->isVisible()&&b->width()>20){button=b;break;}
+   QVERIFY(button);
+   const QImage shot=button->grab().toImage();
+   QSet<QRgb> colours;
+   for(int y=0;y<shot.height();++y)for(int x=0;x<shot.width();++x)colours.insert(shot.pixel(x,y));
+   QVERIFY2(colours.size()>1,"button rendered as a flat rectangle");
+   const QImage surface=shot;QRgb centre=surface.pixel(surface.width()/2,surface.height()/2);const QPoint at=button->mapTo(&window,QPoint(0,0));
+  }
+  // Pointer activity reveals the counter and the paging controls.
+  {QMouseEvent move(QEvent::MouseMove,QPointF(450,400),QPointF(450,400),Qt::NoButton,Qt::NoButton,Qt::NoModifier);QApplication::sendEvent(carousel,&move);}
+  QTest::qWait(700);
+  {
+   auto counters=window.findChildren<PageCounter*>();QCOMPARE(counters.size(),1);
+   QVERIFY2(counters.first()->opacity()>0.9,"counter did not reveal on pointer activity");
+   // Idle hides it again, together with the paging controls.
+   QTest::qWait(2200);
+   QVERIFY2(counters.first()->opacity()<0.05,"counter did not hide when idle");
+  }
+  {QMouseEvent move(QEvent::MouseMove,QPointF(450,400),QPointF(450,400),Qt::NoButton,Qt::NoButton,Qt::NoModifier);QApplication::sendEvent(carousel,&move);}
+  QTest::qWait(700);
   // Visual reference for manual review; harmless when the directory is absent.
-  if(qEnvironmentVariableIsSet("HICS_SHOT_DIR"))window.grab().save(qEnvironmentVariable("HICS_SHOT_DIR")+"/carousel.png");
+  if(qEnvironmentVariableIsSet("HICS_SHOT_DIR")){QTest::qWait(250);window.repaint();QTest::qWait(120);{const auto full=window.grab();full.save(qEnvironmentVariable("HICS_SHOT_DIR")+"/carousel.png");for(auto b:window.findChildren<ExpressiveButton*>())if(b->isVisible()){b->grab().save(qEnvironmentVariable("HICS_SHOT_DIR")+"/button.png");break;}}}
  }
 };
 QTEST_MAIN(UiTest)
