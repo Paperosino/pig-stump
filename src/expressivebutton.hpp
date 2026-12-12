@@ -56,6 +56,14 @@ public:
         m_hoverSurface = hover;
         update();
     }
+    // Text colour for the current fill. A filled accent button needs its "on"
+    // colour: light text on the primary container reads at about 2:1.
+    void setFilledAccent(bool filled) { m_filledAccent = filled; update(); }
+    void setLabelColor(const QColor &normal, const QColor &onFill) {
+        m_label = normal;
+        m_onFill = onFill;
+        update();
+    }
 
     // A short overshoot used for programmatic activation (shortcuts, defaults).
     void pulse() {
@@ -90,9 +98,14 @@ protected:
         // QPushButton only draws its bevel through the style. Fill the capsule
         // from the palette so every button keeps its Material surface.
         const QRectF capsule = QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5);
+        // m_hoverSurface carries the accent for an accent-filled control; a
+        // plain button only lightens its own surface on hover.
         QColor fill = m_surface.isValid() ? m_surface : palette().color(QPalette::Button);
-        if (underMouse() || isChecked())
-            fill = m_hoverSurface.isValid() ? m_hoverSurface : fill.lighter(118);
+        const bool accented = m_filledAccent && (isCheckable() ? isChecked() : true);
+        if (accented && m_hoverSurface.isValid())
+            fill = m_hoverSurface;
+        else if (underMouse())
+            fill = fill.lighter(118);
         painter.setPen(Qt::NoPen);
         painter.setBrush(fill);
         const qreal corner = qMin(capsule.height(), capsule.width()) / 2.0;
@@ -100,8 +113,13 @@ protected:
 
         // Centre the label in the capsule; the stylesheet padding applies to the
         // style's own layout, which a custom paintEvent bypasses.
-        const auto group = isEnabled() ? QPalette::Active : QPalette::Disabled;
-        painter.setPen(palette().color(group, QPalette::ButtonText));
+        // Use the fill's own foreground colour: a light accent surface needs the
+        // palette's dark "on" colour, not the theme's ordinary text colour.
+        QColor pen = !isEnabled() ? palette().color(QPalette::Disabled, QPalette::ButtonText)
+                                  : (accented && m_onFill.isValid() ? m_onFill
+                                     : (m_label.isValid() ? m_label
+                                        : palette().color(QPalette::ButtonText)));
+        painter.setPen(pen);
         painter.setFont(font());
         painter.drawText(capsule, Qt::AlignCenter, text());
 
@@ -178,7 +196,8 @@ private:
 
     motion::Spring m_scale, m_ripple;
     QPointF m_rippleOrigin;
-    QColor m_rippleColor, m_surface, m_hoverSurface;
+    QColor m_rippleColor, m_surface, m_hoverSurface, m_label, m_onFill;
+    bool m_filledAccent = false;
     qreal m_rippleRadial = 1.0, m_opacity = 1.0;
     bool m_hovered = false, m_pressed = false, m_reduced = false;
 };

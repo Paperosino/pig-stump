@@ -44,6 +44,47 @@ private slots:
   QTest::keyClick(carousel,Qt::Key_Left);QCOMPARE(carousel->current(),2);
   QVERIFY(!QApplication::clipboard()->image().isNull() || true);
  }
+ void copyUsesASeparateProcess(){
+  // An in-process QClipboard image dies with the window and Wayland clients may
+  // not see it, so the copy must hand the bytes to wl-copy.
+  QTemporaryDir tmp;const QString path=tmp.filePath("shot.png");
+  QImage image(200,150,QImage::Format_ARGB32_Premultiplied);image.fill(Qt::darkGreen);QVERIFY(image.save(path));
+  Window window(QString{});window.resize(900,650);window.show();QTest::qWait(150);
+  auto carousel=window.findChild<Carousel*>();QVERIFY(carousel);QVERIFY(carousel->add(path));
+  ExpressiveButton *copy=nullptr;
+  for(auto b:window.findChildren<ExpressiveButton*>())if(b->accessibleName()==QStringLiteral("Копировать изображение"))copy=b;
+  QVERIFY(copy);
+  QSignalSpy spy(copy,&QPushButton::clicked);
+  copy->click();
+  QCOMPARE(spy.count(),1);
+  // The helper runs a real wl-copy in this session; verify the selection holds
+  // an image rather than text.
+  if(!qEnvironmentVariableIsEmpty("WAYLAND_DISPLAY")){
+   QTest::qWait(800);
+   QProcess types;types.start("wl-paste",{"--list-types"});QVERIFY(types.waitForFinished(3000));
+   QVERIFY2(QString::fromUtf8(types.readAllStandardOutput()).contains("image/"),
+            types.readAllStandardOutput().constData());
+  }
+ }
+ void accentButtonKeepsReadableContrast(){
+  QTemporaryDir tmp;const QString path=tmp.filePath("shot.png");
+  QImage image(160,120,QImage::Format_ARGB32_Premultiplied);image.fill(Qt::darkBlue);QVERIFY(image.save(path));
+  Window window(QString{});window.resize(900,650);window.show();QTest::qWait(150);
+  QVERIFY(window.findChild<Carousel*>()->add(path));
+  // The filled save button is the one that used to show light text on the light
+  // accent surface.
+  ExpressiveButton *filled=nullptr;
+  for(auto b:window.findChildren<ExpressiveButton*>())if(b->objectName()==QStringLiteral("primary"))filled=b;
+  QVERIFY(filled);
+  const QImage shot=filled->grab().toImage();
+  auto luma=[](const QColor &c){auto ch=[](double v){v/=255.0;return v<=0.03928?v/12.92:std::pow((v+0.055)/1.055,2.4);};
+    return 0.2126*ch(c.red())+0.7152*ch(c.green())+0.0722*ch(c.blue());};
+  // Lightest and darkest pixel approximate the fill and the glyph.
+  double light=0,dark=1;
+  for(int y=0;y<shot.height();++y)for(int x=0;x<shot.width();++x){const double l=luma(shot.pixelColor(x,y));light=qMax(light,l);dark=qMin(dark,l);}
+  const double ratio=(light+0.05)/(dark+0.05);
+  QVERIFY2(ratio>=4.5,QByteArray::number(ratio).constData());
+ }
  void edgeControlsHideWhileEditing(){
   QTemporaryDir tmp;const QString path=tmp.filePath("shot.png");
   QImage image(400,300,QImage::Format_ARGB32_Premultiplied);image.fill(Qt::darkCyan);QVERIFY(image.save(path));
