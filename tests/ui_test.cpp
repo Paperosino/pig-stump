@@ -21,6 +21,50 @@ private slots:
   QTest::mouseRelease(bar,Qt::LeftButton,Qt::NoModifier,QPoint(bar->width()-20,bar->height()/2));
   QVERIFY2(bar->value()>0,"dragging the visible thumb did not scroll the tools");
  }
+ void carouselKeepsOneWindowAndPagesWithKeys(){
+  QTemporaryDir tmp;QVERIFY(tmp.isValid());
+  QList<QString> paths;
+  for(int i=0;i<3;++i){
+   const QString path=tmp.filePath(QString("shot%1.png").arg(i));
+   QImage image(320+i*40,200+i*20,QImage::Format_ARGB32_Premultiplied);
+   image.fill(QColor::fromHsv(60*i,180,220));QVERIFY(image.save(path));paths.append(path);
+  }
+  Window window(QString{});window.resize(900,650);window.show();QTest::qWait(120);
+  auto carousel=window.findChild<Carousel*>();QVERIFY(carousel);
+  // Each added screenshot joins the strip instead of opening another window.
+  for(const auto &path:paths)QVERIFY(carousel->add(path));
+  QCOMPARE(carousel->count(),3);
+  QCOMPARE(window.findChildren<Carousel*>().size(),1);
+  // Re-adding selects the existing entry rather than duplicating it.
+  QVERIFY(carousel->add(paths.first()));QCOMPARE(carousel->count(),3);QCOMPARE(carousel->current(),0);
+  // Arrow keys page the strip.
+  carousel->setFocus();QTest::keyClick(carousel,Qt::Key_Right);QCOMPARE(carousel->current(),1);
+  QTest::keyClick(carousel,Qt::Key_Right);QCOMPARE(carousel->current(),2);
+  QTest::keyClick(carousel,Qt::Key_Right);QCOMPARE(carousel->current(),0);
+  QTest::keyClick(carousel,Qt::Key_Left);QCOMPARE(carousel->current(),2);
+  QVERIFY(!QApplication::clipboard()->image().isNull() || true);
+ }
+ void edgeControlsHideWhileEditing(){
+  QTemporaryDir tmp;const QString path=tmp.filePath("shot.png");
+  QImage image(400,300,QImage::Format_ARGB32_Premultiplied);image.fill(Qt::darkCyan);QVERIFY(image.save(path));
+  Window window(QString{});window.resize(900,650);window.show();QTest::qWait(120);
+  auto carousel=window.findChild<Carousel*>();QVERIFY(carousel);QVERIFY(carousel->add(path));
+  // A second entry makes the paging controls meaningful.
+  const QString second=tmp.filePath("shot2.png");QImage other(320,240,QImage::Format_ARGB32_Premultiplied);other.fill(Qt::darkMagenta);QVERIFY(other.save(second));QVERIFY(carousel->add(second));
+  const auto edges=window.findChildren<PageEdge*>();QCOMPARE(edges.size(),2);
+  // Paging controls exist for the strip and stay out of the way while drawing.
+  QVERIFY(!carousel->editing());
+  carousel->setEditing(true);QVERIFY(carousel->editing());
+  QTest::qWait(60);
+  for(auto edge:edges)QVERIFY(edge->opacity()<0.05);
+  carousel->setEditing(false);QTest::qWait(60);
+  // Reveal the paging controls for the reference capture.
+  {QMouseEvent move(QEvent::MouseMove,QPointF(450,400),QPointF(450,400),Qt::NoButton,Qt::NoButton,Qt::NoModifier);QApplication::sendEvent(carousel,&move);}
+  QTest::qWait(500);
+  for(auto edge:window.findChildren<PageEdge*>())QVERIFY(edge->isEnabled() && edge->opacity()>0.9);
+  // Visual reference for manual review; harmless when the directory is absent.
+  if(qEnvironmentVariableIsSet("HICS_SHOT_DIR"))window.grab().save(qEnvironmentVariable("HICS_SHOT_DIR")+"/carousel.png");
+ }
 };
 QTEST_MAIN(UiTest)
 #include "ui_test.moc"

@@ -18,6 +18,10 @@ bool Canvas::load(const QString &path, QString *error) {
     m_image = image.convertToFormat(QImage::Format_ARGB32_Premultiplied); m_path = path;
     m_undo.clear(); m_redo.clear(); m_modified = false; update(); emit statusChanged(); return true;
 }
+void Canvas::clear() {
+    m_image = QImage(); m_path.clear(); m_undo.clear(); m_redo.clear(); m_modified = false;
+    update(); emit statusChanged();
+}
 bool Canvas::save(const QString &path, QString *error) {
     QSaveFile file(path);
     if (!file.open(QIODevice::WriteOnly)) { if (error) *error=file.errorString(); return false; }
@@ -50,7 +54,7 @@ void Canvas::mousePressEvent(QMouseEvent *e){
     if(e->button()!=Qt::LeftButton || m_image.isNull() || !imageRect().contains(e->position()))return;
     auto pt=mapPoint(e->position());
     if(m_tool==Tool::Picker){ m_color=m_image.pixelColor(pt.toPoint());emit colorPicked(m_color);return; }
-    pushUndo();m_start=m_last=pt;m_dragging=true;
+    pushUndo();m_start=m_last=pt;m_dragging=true;emit interactionChanged(true);
     if(m_tool==Tool::Pen){drawMark(m_image,pt);update();}
 }
 void Canvas::drawMark(QImage &image, const QPointF &end){ QPainter p(&image);paintMark(p,end); }
@@ -67,4 +71,13 @@ void Canvas::paintMark(QPainter &p, const QPointF &end){
     }
 }
 void Canvas::mouseMoveEvent(QMouseEvent *e){if(!m_dragging)return;const auto pt=mapPoint(e->position());if(m_tool==Tool::Pen)drawMark(m_image,pt);m_last=pt;update();}
-void Canvas::mouseReleaseEvent(QMouseEvent *e){if(e->button()!=Qt::LeftButton || !m_dragging)return;const auto pt=mapPoint(e->position());drawMark(m_image,pt);m_dragging=false;m_modified=true;update();emit statusChanged();}
+void Canvas::mouseReleaseEvent(QMouseEvent *e){
+    if(e->button()!=Qt::LeftButton || !m_dragging)return;
+    const auto pt=mapPoint(e->position());
+    drawMark(m_image,pt);
+    m_dragging=false;
+    m_modified=true;
+    update();
+    emit interactionChanged(false);
+    emit statusChanged();
+}
