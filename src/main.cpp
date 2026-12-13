@@ -2,6 +2,7 @@
 #include "editor.hpp"
 #include "expressivebutton.hpp"
 #include "motion.hpp"
+#include "ocr.hpp"
 #include "pageedge.hpp"
 #include <QApplication>
 #include <QBuffer>
@@ -17,6 +18,7 @@
 #include <QFileInfo>
 #include <QFileSystemWatcher>
 #include <QFontDatabase>
+#include <QFutureWatcher>
 #include <QGraphicsOpacityEffect>
 #include <QHBoxLayout>
 #include <QJsonDocument>
@@ -43,6 +45,7 @@
 #include <QTranslator>
 #include <QVBoxLayout>
 #include <QVariantAnimation>
+#include <QtConcurrentRun>
 
 class ExpressiveScrollBar : public QScrollBar {
 public:
@@ -161,6 +164,36 @@ public:
     toolsScroll->setWidget(tools);
     bar->addWidget(toolsScroll, 1);
     auto open = iconButton(0xe2c8, "Открыть изображение");
+    ocr = iconButton(0xf1c6, "Скопировать текст со снимка");
+    ocr->setToolTip("Скопировать текст со снимка (Ctrl+Shift+T)");
+    connect(ocr, &QPushButton::clicked, this, [this] {
+      const auto image = canvas->image();
+      if (image.isNull() || canvas->interacting() || recognizing)
+        return;
+      if (qint64(image.width()) * image.height() > 4096 * 2160) {
+        status->setText(
+            "Сначала кадрируйте снимок до 4096 × 2160 пикселей или меньше");
+        return;
+      }
+      recognizing = true;
+      ocr->setEnabled(false);
+      status->setText("Распознавание текста…");
+      auto watcher = new QFutureWatcher<Recognition>(this);
+      connect(watcher, &QFutureWatcher<Recognition>::finished, this,
+              [this, watcher] {
+                const auto result = watcher->result();
+                watcher->deleteLater();
+                recognizing = false;
+                refresh();
+                if (!result.error.isEmpty()) {
+                  status->setText(result.error);
+                  return;
+                }
+                QApplication::clipboard()->setText(result.text);
+                status->setText("Текст скопирован");
+              });
+      watcher->setFuture(QtConcurrent::run(recognizeText, image));
+    });
     copy = iconButton(0xe14d, "Копировать изображение");
     save = iconButton(0xe161, "Сохранить как…");
     save->setObjectName("primary");
@@ -169,7 +202,7 @@ public:
     closeImage->setToolTip("Закрыть снимок (Ctrl+W)");
     auto actions = new QHBoxLayout;
     actions->setSpacing(2);
-    for (auto b : {open, copy, save, closeImage})
+    for (auto b : {open, ocr, copy, save, closeImage})
       actions->addWidget(b);
     actions->setContentsMargins(0, 2, 0, 0);
     bar->addLayout(actions);
@@ -334,6 +367,7 @@ public:
     };
     shortcut(QKeySequence::Undo, [this] { canvas->undo(); });
     shortcut(QKeySequence::Redo, [this] { canvas->redo(); });
+    shortcut(QKeySequence("Ctrl+Shift+T"), [this] { ocr->click(); });
     shortcut(QKeySequence::Copy, [this] { copy->click(); });
     shortcut(QKeySequence("Ctrl+W"), [this] { closeImage->click(); });
     shortcut(QKeySequence("C"), [crop] { crop->click(); });
@@ -549,6 +583,7 @@ private:
     const bool has = !doc.image.isNull();
     for (auto b : {copy, save, closeImage})
       b->setEnabled(has);
+    ocr->setEnabled(has && !recognizing);
     toolsScroll->widget()->setEnabled(has);
     undoButton->setEnabled(!doc.undo.isEmpty());
     redoButton->setEnabled(!doc.redo.isEmpty());
@@ -560,7 +595,8 @@ private:
             : QString());
   }
   QList<ExpressiveButton *> swatches;
-  ExpressiveButton *copy, *save, *closeImage, *undoButton, *redoButton;
+  bool recognizing = false;
+  ExpressiveButton *ocr, *copy, *save, *closeImage, *undoButton, *redoButton;
   QColor currentColor{"#ff5454"};
   QScrollArea *toolsScroll;
   QLabel *info;

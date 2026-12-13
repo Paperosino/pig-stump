@@ -76,6 +76,20 @@ private slots:
   carousel.removeCurrent();
   QVERIFY(c->image().isNull());
  }
+ void offlineTextRecognition(){
+  if (QStandardPaths::findExecutable("tesseract").isEmpty()) QSKIP("Tesseract unavailable");
+  QImage image(800,120,QImage::Format_RGB32);
+  image.fill(Qt::white);
+  QPainter painter(&image);
+  painter.setFont(QFont("DejaVu Sans",34));
+  painter.drawText(image.rect(),Qt::AlignCenter,"Привет Linux 123");
+  painter.end();
+  auto result=recognizeText(image);
+  QVERIFY2(result.error.isEmpty(),qPrintable(result.error));
+  QCOMPARE(result.text,QString("Привет Linux 123"));
+  image.fill(Qt::white);
+  QVERIFY(!recognizeText(image).error.isEmpty());
+ }
  void themedDialogs(){
   Window window(QString{});
   QFileDialog files(&window);
