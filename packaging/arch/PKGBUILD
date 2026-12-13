@@ -1,0 +1,25 @@
+# Run makepkg -si in packaging/arch.
+pkgname=pig-stump
+pkgver=0.2.0
+pkgrel=2
+pkgdesc='Screenshot editor with offline English and Russian OCR'
+arch=(x86_64)
+license=(LicenseRef-custom Apache-2.0)
+depends=(qt6-base qt6-wayland qt6-translations wl-clipboard tesseract tesseract-data-eng tesseract-data-rus)
+makedepends=(cmake ninja)
+source=()
+
+build() {
+    cmake -S "$startdir/../.." -B "$srcdir/build" -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr
+    cmake --build "$srcdir/build" --parallel 3
+}
+
+check() {
+    mkdir -p "$srcdir/test-tmp"
+    TMPDIR="$srcdir/test-tmp" ctest --test-dir "$srcdir/build" --output-on-failure
+}
+
+package() {
+    DESTDIR="$pkgdir" cmake --install "$srcdir/build"
+    install -Dm644 "$startdir/../../assets/LICENSE-Material-Symbols" "$pkgdir/usr/share/licenses/$pkgname/LICENSE-Material-Symbols"
+}
