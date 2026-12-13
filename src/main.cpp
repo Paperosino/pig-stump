@@ -83,6 +83,24 @@ private:
   static constexpr qreal m_thickness = 7;
 };
 
+class DialogStyle final : public QProxyStyle {
+public:
+  int styleHint(StyleHint hint, const QStyleOption *opt, const QWidget *widget,
+                QStyleHintReturn *data) const override {
+    if (hint == SH_DialogButtonBox_ButtonsHaveIcons)
+      return 0;
+    return QProxyStyle::styleHint(hint, opt, widget, data);
+  }
+};
+
+static void setupDialogs(QApplication &app) {
+  app.setStyle(new DialogStyle);
+  auto translations = new QTranslator(&app);
+  if (translations->load("qtbase_ru",
+                         QLibraryInfo::path(QLibraryInfo::TranslationsPath)))
+    app.installTranslator(translations);
+}
+
 class Window : public QMainWindow {
 public:
   explicit Window(const QString &path) {
@@ -578,8 +596,57 @@ private:
                    contrast ? QString("#ffff00") : color("primary", "#a6e3a1"),
                onaccent = contrast ? QString("#000000")
                                    : color("onPrimary", "#101018");
+    // Keep the standard dialog semantics (including overwrite checks) and
+    // give child views, editors and popup menus the same palette.
+    QPalette theme = palette();
+    theme.setColor(QPalette::Window, QColor(bg));
+    theme.setColor(QPalette::WindowText, QColor(text));
+    theme.setColor(QPalette::Text, QColor(text));
+    theme.setColor(QPalette::Base, QColor(panel));
+    theme.setColor(QPalette::AlternateBase, QColor(bg));
+    theme.setColor(QPalette::Button, QColor(panel));
+    theme.setColor(QPalette::ButtonText, QColor(text));
+    theme.setColor(QPalette::Highlight, QColor(accent));
+    theme.setColor(QPalette::HighlightedText, QColor(onaccent));
+    theme.setColor(QPalette::PlaceholderText, QColor(muted));
+    setAttribute(Qt::WA_WindowPropagation);
+    setPalette(theme);
     setStyleSheet(
         QString(
+            R"(
+          QDialog, QMessageBox, QFileDialog, QColorDialog { background:%1; color:%3; }
+          QDialog QLabel { color:%3; padding:3px; }
+          QDialog QLineEdit, QDialog QComboBox, QDialog QAbstractSpinBox,
+          QDialog QAbstractItemView, QDialog QMenu {
+            background:%2; color:%3; border:1px solid %2; border-radius:10px;
+            padding:6px; selection-background-color:%5; selection-color:%6;
+          }
+          QDialog QHeaderView { padding:0; border:none; }
+          QDialog QHeaderView::section { padding:3px 6px; color:%4; background:%2; border:none; }
+          QMessageBox QLabel#qt_msgbox_label { font-weight:600; font-size:15px; padding:12px; }
+          QDialog QAbstractItemView::item { padding:4px; border-radius:6px; }
+          QDialog QAbstractItemView::item:selected, QDialog QMenu::item:selected {
+            background:%5; color:%6;
+          }
+          QDialog QPushButton, QDialog QToolButton {
+            background:%2; color:%3; border:2px solid transparent;
+            min-height:24px; padding:4px; border-radius:14px;
+          }
+          QDialog QPushButton { min-width:68px; padding:6px 14px; border-radius:19px; }
+          QDialog QPushButton:default, QDialog QToolButton:checked { background:%5; color:%6; }
+          QDialog QPushButton:pressed, QDialog QToolButton:pressed {
+            background:%5; color:%6; border-radius:7px;
+          }
+          QDialog QPushButton:disabled, QDialog QToolButton:disabled {
+            background:%1; color:%4; border-color:%2;
+          }
+          QDialog QPushButton:focus, QDialog QToolButton:focus { border-color:%4; }
+          QDialog QLineEdit:focus, QDialog QComboBox:focus, QDialog QAbstractSpinBox:focus,
+          QDialog QAbstractItemView:focus { border-color:%5; }
+          QDialog QScrollBar { background:%1; border:none; }
+          QDialog QScrollBar::handle { background:%4; border-radius:5px; min-height:22px; min-width:22px; }
+          QDialog QScrollBar::add-line, QDialog QScrollBar::sub-line { height:0; width:0; }
+        )"
             "QMainWindow{background:%1;color:%3;font-size:13px;} "
             "QWidget{color:%3;font-size:13px;} QWidget#root{background:%1;} "
             "QLabel#subtitle{color:%4;} QWidget#tools{background:%1;} "
@@ -628,7 +695,9 @@ private:
   QString schemePath, configPath;
 };
 int main(int argc, char **argv) {
+  QCoreApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
   QApplication app(argc, argv);
+  setupDialogs(app);
   app.setApplicationName("pig-stump");
   app.setDesktopFileName("pig-stump");
   QCommandLineParser parser;

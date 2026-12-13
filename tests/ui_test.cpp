@@ -5,6 +5,7 @@
 class UiTest : public QObject {
  Q_OBJECT
 private slots:
+ void initTestCase(){setupDialogs(*qApp);}
  void accessibilitySettings(){
   QTemporaryDir tmp;QVERIFY(tmp.isValid());const auto previous=qgetenv("XDG_CONFIG_HOME");qputenv("XDG_CONFIG_HOME",tmp.path().toUtf8());QVERIFY(QDir().mkpath(tmp.filePath("hics")));
   QFile config(tmp.filePath("hics/shell.json"));QVERIFY(config.open(QIODevice::WriteOnly));config.write(R"({"appearance":{"highContrast":true,"reducedMotion":true}})");config.close();
@@ -74,6 +75,28 @@ private slots:
   QCOMPARE(c->image(),edited);
   carousel.removeCurrent();
   QVERIFY(c->image().isNull());
+ }
+ void themedDialogs(){
+  Window window(QString{});
+  QFileDialog files(&window);
+  files.setOption(QFileDialog::DontUseNativeDialog);
+  QColorDialog colors(&window);
+  colors.setOption(QColorDialog::DontUseNativeDialog);
+  QMessageBox prompt(QMessageBox::NoIcon,"Снимок","Сохранить изменения?",
+                     QMessageBox::Save|QMessageBox::Discard|QMessageBox::Cancel,&window);
+  const QList<QDialog*> dialogs{&files,&colors,&prompt};
+  for(auto dialog:dialogs){
+   dialog->show();
+   QApplication::processEvents();
+   auto shot=dialog->grab().toImage();
+   if(qEnvironmentVariableIsSet("HICS_SHOT_DIR"))
+    shot.save(qEnvironmentVariable("HICS_SHOT_DIR")+"/"+dialog->metaObject()->className()+".png");
+   QCOMPARE(shot.pixelColor(1,1),window.palette().color(QPalette::Window));
+   auto button=dialog->findChild<QPushButton*>();
+   QVERIFY(button);
+   QVERIFY(button->height()>=32);
+   dialog->reject();
+  }
  }
  void closeEditedScreenshot(){
   QTemporaryDir tmp;
