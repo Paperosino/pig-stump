@@ -8,51 +8,63 @@
 class QPainter;
 
 class Canvas : public QWidget {
-    Q_OBJECT
+  Q_OBJECT
 public:
-    enum class Tool { Pen, Line, Arrow, Rectangle, Ellipse, Picker };
-    explicit Canvas(QWidget *parent = nullptr);
-    bool load(const QString &path, QString *error = nullptr);
-    bool save(const QString &path, QString *error = nullptr);
-    // Drops the image without touching the strip; used when a neighbour is
-    // shown while the current entry is still unmodified.
-    void clear();
-    // Editing is a per-entry mode: the carousel hides its paging controls while
-    // it is on, so they cannot cover a stroke or a crop handle.
-    void setEditable(bool editable) { m_editable = editable; }
-    bool editable() const { return m_editable; }
-    QImage image() const { return m_image; }
-    void setTool(Tool tool);
-    void setColor(const QColor &color) { m_color = color; }
-    void setWidth(int width) { m_width = width; }
-    void undo();
-    void redo();
-    bool modified() const { return m_modified; }
-    QString filePath() const { return m_path; }
-    QSize minimumSizeHint() const override { return {240, 180}; }
+  enum class Tool { Pen, Line, Arrow, Rectangle, Ellipse, Picker, Crop };
+  explicit Canvas(QWidget *parent = nullptr);
+  bool load(const QString &path, QString *error = nullptr);
+  bool save(const QString &path, QString *error = nullptr);
+  struct Document {
+    QImage image;
+    QVector<QImage> undo, redo;
+    QString path;
+    qint64 savedKey = 0;
+    bool modified() const { return image.cacheKey() != savedKey; }
+  };
+  static bool read(const QString &path, Document &document, QString *error);
+  Document document() const { return m_doc; }
+  void restore(const Document &document);
+  void rotate(int degrees);
+  bool interacting() const { return m_dragging; }
+  void cancelInteraction();
+  void clear();
+  // Editing is a per-entry mode: the carousel hides its paging controls while
+  // it is on, so they cannot cover a stroke or a crop handle.
+  void setEditable(bool editable) { m_editable = editable; }
+  bool editable() const { return m_editable; }
+  QImage image() const { return m_doc.image; }
+  void setTool(Tool tool);
+  void setColor(const QColor &color) { m_color = color; }
+  void setWidth(int width) { m_width = width; }
+  void undo();
+  void redo();
+  bool modified() const { return m_doc.modified(); }
+  QString filePath() const { return m_doc.path; }
+  QSize minimumSizeHint() const override { return {240, 180}; }
 signals:
-    void colorPicked(const QColor &color);
-    void statusChanged();
-    // Emitted around a stroke: the carousel hides its paging controls while a
-    // drag is in progress so they never sit under the pointer.
-    void interactionChanged(bool active);
+  void colorPicked(const QColor &color);
+  void statusChanged();
+  // Emitted around a stroke: the carousel hides its paging controls while a
+  // drag is in progress so they never sit under the pointer.
+  void interactionChanged(bool active);
+
 protected:
-    void paintEvent(QPaintEvent *) override;
-    void mousePressEvent(QMouseEvent *) override;
-    void mouseMoveEvent(QMouseEvent *) override;
-    void mouseReleaseEvent(QMouseEvent *) override;
+  void paintEvent(QPaintEvent *) override;
+  void mousePressEvent(QMouseEvent *) override;
+  void mouseMoveEvent(QMouseEvent *) override;
+  void mouseReleaseEvent(QMouseEvent *) override;
+
 private:
-    QPointF mapPoint(const QPointF &point) const;
-    QRectF imageRect() const;
-    void drawMark(QImage &image, const QPointF &end);
-    void paintMark(QPainter &painter, const QPointF &end);
-    void pushUndo();
-    QImage m_image;
-    QVector<QImage> m_undo, m_redo;
-    QString m_path;
-    Tool m_tool = Tool::Pen;
-    QColor m_color = QColor("#ff5454");
-    int m_width = 4;
-    bool m_dragging = false, m_modified = false, m_editable = true;
-    QPointF m_start, m_last;
+  QPointF mapPoint(const QPointF &point) const;
+  QRectF imageRect() const;
+  void drawMark(QImage &image, const QPointF &end);
+  void paintMark(QPainter &painter, const QPointF &end);
+  void pushUndo(const QImage &before);
+  QImage m_beforeStroke;
+  Document m_doc;
+  Tool m_tool = Tool::Pen;
+  QColor m_color = QColor("#ff5454");
+  int m_width = 4;
+  bool m_dragging = false, m_editable = true;
+  QPointF m_start, m_last;
 };

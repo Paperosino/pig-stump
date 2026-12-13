@@ -42,7 +42,64 @@ private slots:
   QTest::keyClick(carousel,Qt::Key_Right);QCOMPARE(carousel->current(),2);
   QTest::keyClick(carousel,Qt::Key_Right);QCOMPARE(carousel->current(),0);
   QTest::keyClick(carousel,Qt::Key_Left);QCOMPARE(carousel->current(),2);
-  QVERIFY(!QApplication::clipboard()->image().isNull() || true);
+ }
+ void independentEdits(){
+  QTemporaryDir tmp;
+  auto a=tmp.filePath("a.png"), b=tmp.filePath("b.png");
+  QImage image(100,60,QImage::Format_RGB32);
+  image.fill(Qt::red);QVERIFY(image.save(a));
+  image.fill(Qt::blue);QVERIFY(image.save(b));
+  Carousel carousel;
+  carousel.setReducedMotion(true);
+  auto c=carousel.canvas();
+  QVERIFY(carousel.add(a));
+  c->rotate(90);
+  auto edited=c->image();
+  QVERIFY(carousel.add(b));
+  c->rotate(-90);
+  auto second=c->image();
+  QVERIFY(carousel.add(a));
+  QCOMPARE(c->image(),edited);
+  c->undo();
+  QVERIFY(!c->modified());
+  QVERIFY(carousel.add(b));
+  QCOMPARE(c->image(),second);
+  QVERIFY(c->modified());
+  QVERIFY(!carousel.add(tmp.filePath("unknown.png")));
+  QCOMPARE(c->image(),second);
+  carousel.removeCurrent();
+  QCOMPARE(carousel.count(),1);
+  QVERIFY(QFile::exists(b));
+  c->redo();
+  QCOMPARE(c->image(),edited);
+  carousel.removeCurrent();
+  QVERIFY(c->image().isNull());
+ }
+ void closeEditedScreenshot(){
+  QTemporaryDir tmp;
+  auto path=tmp.filePath("shot.png");
+  QImage image(100,60,QImage::Format_RGB32);
+  image.fill(Qt::red);
+  QVERIFY(image.save(path));
+  Window window(QString{});
+  window.show();
+  auto carousel=window.findChild<Carousel*>();
+  QVERIFY(carousel->add(path));
+  carousel->canvas()->rotate(90);
+  ExpressiveButton *close=nullptr;
+  for(auto b:window.findChildren<ExpressiveButton*>())
+   if(b->accessibleName()=="Закрыть снимок")close=b;
+  QVERIFY(close);
+  for(auto choice:{QMessageBox::Cancel,QMessageBox::Discard}){
+   QTimer::singleShot(0,&window,[choice]{
+    auto box=qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+    QVERIFY(box);
+    box->button(choice)->click();
+   });
+   close->click();
+   QCOMPARE(carousel->count(),choice==QMessageBox::Cancel?1:0);
+  }
+  QCOMPARE(QImage(path).size(),image.size());
  }
  void copyUsesASeparateProcess(){
   // An in-process QClipboard image dies with the window and Wayland clients may
@@ -55,15 +112,18 @@ private slots:
   for(auto b:window.findChildren<ExpressiveButton*>())if(b->accessibleName()==QStringLiteral("Копировать изображение"))copy=b;
   QVERIFY(copy);
   QSignalSpy spy(copy,&QPushButton::clicked);
+  carousel->canvas()->rotate(90);
+  const auto edited=carousel->canvas()->image();
   copy->click();
   QCOMPARE(spy.count(),1);
-  // The helper runs a real wl-copy in this session; verify the selection holds
-  // an image rather than text.
-  if(!qEnvironmentVariableIsEmpty("WAYLAND_DISPLAY")){
-   QTest::qWait(800);
-   QProcess types;types.start("wl-paste",{"--list-types"});QVERIFY(types.waitForFinished(3000));
-   QVERIFY2(QString::fromUtf8(types.readAllStandardOutput()).contains("image/"),
-            types.readAllStandardOutput().constData());
+  if(QApplication::platformName().startsWith("wayland")){
+   QTRY_VERIFY(window.findChildren<QProcess*>().isEmpty());
+   QProcess paste;
+   paste.start("wl-paste",{"--type","image/png","--no-newline"});
+   QVERIFY(paste.waitForFinished(3000));
+   QCOMPARE(QImage::fromData(paste.readAllStandardOutput()).convertToFormat(edited.format()),edited);
+  } else {
+   QCOMPARE(QApplication::clipboard()->image().convertToFormat(edited.format()),edited);
   }
  }
  void accentButtonKeepsReadableContrast(){

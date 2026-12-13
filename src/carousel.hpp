@@ -10,6 +10,7 @@
 #include "pagecounter.hpp"
 #include "pageedge.hpp"
 
+#include <QApplication>
 #include <QElapsedTimer>
 #include <QDir>
 #include <QFileInfo>
@@ -30,6 +31,10 @@ public:
         m_canvas = new Canvas(this);
         m_canvas->setObjectName("canvas");
         m_canvas->installEventFilter(this);
+        connect(m_canvas, &Canvas::statusChanged, this, [this] {
+            if (m_index >= 0)
+                m_documents[m_index] = m_canvas->document();
+        });
         connect(m_canvas, &Canvas::interactionChanged, this, [this](bool active) {
             m_dragging = active;
             updateEdgeState();
@@ -68,42 +73,47 @@ public:
     }
 
     Canvas *canvas() const { return m_canvas; }
-    int count() const { return m_paths.size(); }
+    int count() const { return m_documents.size(); }
     int current() const { return m_index; }
+    bool modified(int index) const { return m_documents.at(index).modified(); }
+    int indexOf(const QString &path) const {
+        const auto absolute = QFileInfo(path).absoluteFilePath();
+        for (int i=0; i<count(); ++i)
+            if (m_documents.at(i).path == absolute) return i;
+        return -1;
+    }
 
-    // Opens a file. An already-open path is selected rather than duplicated.
     bool add(const QString &path, QString *error = nullptr) {
-        const QString absolute = QFileInfo(path).absoluteFilePath();
-        const int existing = m_paths.indexOf(absolute);
+        const int existing = indexOf(path);
         if (existing >= 0) {
             select(existing, false);
             return true;
         }
-        m_paths.append(absolute);
-        const int target = m_paths.size() - 1;
-        if (m_index < 0) {
-            // First entry: select() would return early because the index did
-            // not change, so load it directly.
-            m_index = target;
-            loadEntry(target);
-        } else {
-            select(target, false);
-        }
-        emit changed();
+        Canvas::Document doc;
+        if (!Canvas::read(QFileInfo(path).absoluteFilePath(), doc, error)) return false;
+        m_documents.append(std::move(doc));
+        select(count()-1, false);
         return true;
     }
-    // Replaces the strip with a single file, used when the editor is started
-    // from the command line or File > Open.
-    void reset(const QString &path, QString *error = nullptr) {
-        m_paths.clear();
+
+    void removeCurrent() {
+        if (m_index < 0 || m_dragging) return;
+        const int previous = m_index;
+        m_documents.removeAt(previous);
         m_index = -1;
-        m_seen.clear();
-        if (path.isEmpty()) {
-            m_canvas->clear();
-            emit changed();
+        if (!m_documents.isEmpty()) {
+            select(qMin(previous, count()-1), false);
             return;
         }
-        add(path, error);
+        m_slide.reset(0);
+        m_canvas->clear();
+        updateEdgeState();
+        emit changed();
+    }
+
+    void rememberSaved(const QString &path) {
+        const auto absolute = QFileInfo(path).absoluteFilePath();
+        if (!m_seen.contains(absolute)) m_seen.append(absolute);
     }
 
     void setEditing(bool editing) {
@@ -140,13 +150,13 @@ public:
         m_seen = currentSnapshot();
     }
     void adoptPending() {
-        if (m_directory.isEmpty())
+        if (m_directory.isEmpty() || m_dragging || QApplication::activeModalWidget())
             return;
         const auto files = currentSnapshot();
-        for (const auto &path : files)
-            if (!m_seen.contains(path))
-                add(path);
-        m_seen = files;
+        QStringList seen;
+        for (auto it=files.crbegin(); it!=files.crend(); ++it)
+            if (m_seen.contains(*it) || add(*it)) seen.append(*it);
+        m_seen = seen;
     }
 
 signals:
@@ -163,9 +173,8 @@ protected:
     }
     void resizeEvent(QResizeEvent *event) override {
         QWidget::resizeEvent(event);
-        const int edge = qMax(34, int(width() * 0.055));
-        m_prev->setGeometry(0, 0, edge, height());
-        m_next->setGeometry(width() - edge, 0, edge, height());
+        m_prev->setGeometry(1, (height()-52)/2, 36, 52);
+        m_next->setGeometry(width()-37, (height()-52)/2, 36, 52);
         layoutEntry();
     }
     void keyPressEvent(QKeyEvent *event) override {
@@ -177,6 +186,7 @@ protected:
             step(1);
             return;
         case Qt::Key_Escape:
+            if (m_dragging) { m_canvas->cancelInteraction(); return; }
             if (m_editing) {
                 setEditing(false);
                 return;
@@ -223,13 +233,13 @@ protected:
         // Neighbouring entries peek in from the side while the canvas slides,
         // which reads as a strip rather than a single image.
         const qreal offset = m_slide.value();
-        if (std::abs(offset) > 0.5) {
+        if (std::abs(offset) > 0.005) {
             const qreal gap = gapWidth();
             for (int delta : {-1, 1}) {
                 const int target = m_index + delta;
-                if (target < 0 || target >= m_images.size())
+                if (target < 0 || target >= count())
                     continue;
-                const QImage &image = m_images[target];
+                const QImage &image = m_documents.at(target).image;
                 if (image.isNull())
                     continue;
                 const QRectF area = entryRect();
@@ -239,7 +249,7 @@ protected:
                 box.moveCenter(area.center());
                 box.translate(QPointF(offset * (area.width() + gap) + delta * (area.width() + gap) * 1.0, 0));
 
-                painter.setOpacity(qBound(0.0, 1.0 - std::abs(offset) * 1.6, 1.0) * 0.55);
+                painter.setOpacity(qBound(0.0, std::abs(offset), 1.0) * 0.55);
                 QPainterPath clip;
                 clip.addRoundedRect(box, radius(), radius());
                 painter.save();
@@ -255,22 +265,22 @@ public:
     // Slides to a neighbouring entry. Direction -1/1 keeps the motion coherent
     // with the arrow that was used.
     void step(int direction) {
-        if (m_paths.size() < 2)
+        if (count() < 2)
             return;
         int target = m_index + direction;
         if (target < 0)
-            target = m_paths.size() - 1;
-        if (target >= m_paths.size())
+            target = count() - 1;
+        if (target >= count())
             target = 0;
         select(target, true);
     }
 
     void select(int index, bool animate = true) {
-        if (index < 0 || index >= m_paths.size() || index == m_index)
+        if (m_dragging || index < 0 || index >= count() || index == m_index)
             return;
         const qreal direction = index > m_index ? 1 : -1;
         m_index = index;
-        loadEntry(index);
+        m_canvas->restore(m_documents.at(index));
 
         if (m_reduced || !animate) {
             m_slide.reset(0);
@@ -279,25 +289,15 @@ public:
             m_slide.setTarget(0);
         }
         layoutEntry();
-        m_counter->setPages(m_index, m_paths.size());
+        m_counter->setPages(m_index, count());
         updateEdgeState();
         emit changed();
         emit statusChanged();
     }
 
 private:
-    void loadEntry(int index) {
-        m_images.clear();
-        for (const auto &path : m_paths) {
-            QImage image;
-            image.load(path);
-            m_images.append(image);
-        }
-        m_canvas->load(m_paths.value(index));
-        m_canvas->setEditable(m_editing);
-    }
     QRectF entryRect() const {
-        const qreal pad = 14;
+        const qreal pad = 12;
         return QRectF(pad, pad, width() - pad * 2, height() - pad * 2);
     }
     qreal radius() const { return 18; }
@@ -305,9 +305,8 @@ private:
     void layoutEntry() {
         const qreal offset = m_slide.value();
         QRectF area = entryRect();
-        const int edge = qMax(34, int(width() * 0.055));
-        area.adjust(edge * 0.35, 0, -edge * 0.35, 0);
-        area.translate(QPointF(-offset * (area.width() + gapWidth()), 0));
+        if (count()>1) area.adjust(13, 0, -13, 0);
+        area.translate(QPointF(offset * (area.width() + gapWidth()), 0));
         // The canvas is a child widget: setWindowOpacity would apply to a window
         // and silently do nothing here. The slide animation moves it instead.
         m_canvas->setGeometry(area.toRect());
@@ -324,14 +323,14 @@ private:
         const bool suppressed = m_editing || m_dragging || !m_pointerInside;
         m_prev->setSuppressed(suppressed);
         m_next->setSuppressed(suppressed);
-        m_counter->setPages(m_index, m_paths.size());
+        m_counter->setPages(m_index, count());
         m_prev->setRevealed(m_pointerInside);
         m_next->setRevealed(m_pointerInside);
         // The counter shares the reveal: visible while the pointer is active,
         // faded out on idle and while editing.
         m_counter->setRevealed(m_pointerInside && !m_editing);
-        m_prev->setAvailable(m_paths.size() > 1);
-        m_next->setAvailable(m_paths.size() > 1);
+        m_prev->setAvailable(count() > 1);
+        m_next->setAvailable(count() > 1);
     }
     // Files the shell may have saved after this window opened.
     QStringList currentSnapshot() const {
@@ -351,8 +350,8 @@ private:
     PageEdge *m_next = nullptr;
     motion::Spring m_slide;
     QTimer m_idle;
-    QStringList m_paths, m_seen;
-    QList<QImage> m_images;
+    QStringList m_seen;
+    QList<Canvas::Document> m_documents;
     QString m_directory;
     int m_index = -1;
     bool m_editing = false, m_reduced = false, m_pointerInside = false, m_dragging = false;
