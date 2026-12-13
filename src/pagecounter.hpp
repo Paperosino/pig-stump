@@ -75,7 +75,10 @@ protected:
 private:
     void adjustGeometry() {
         QFont font = this->font();
-        font.setPointSizeF(font.pointSizeF() * 1.05);
+        if (font.pixelSize() > 0)
+            font.setPixelSize(qRound(font.pixelSize() * 1.05));
+        else
+            font.setPointSizeF(font.pointSizeF() * 1.05);
         font.setBold(true);
         const QFontMetricsF metrics(font);
         const QString text = QString("%1 / %2").arg(qMax(1, m_index + 1)).arg(qMax(1, m_total));

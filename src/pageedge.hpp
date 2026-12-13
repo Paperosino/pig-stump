@@ -1,7 +1,7 @@
 #pragma once
 // Edge paging control for the screenshot carousel.
 //
-// The button spans the full height of the viewport edge and stays hidden while
+// The button sits in the side margin and stays hidden while
 // the pointer is away, appearing on hover with the shell's spring motion. It is
 // suppressed while editing so it cannot sit on top of a stroke or a crop handle.
 
@@ -86,26 +86,12 @@ protected:
         painter.setRenderHint(QPainter::Antialiasing);
         // A full-height translucent slab, brightest where the arrow sits, so the
         // image stays readable behind it.
-        const qreal inset = m_hovered ? 0 : height() * 0.06;
-        QRectF slab = rect().adjusted(0, inset, 0, -inset);
-        QLinearGradient gradient(slab.topLeft(), slab.topRight());
-        const bool flip = !m_forward;
-        gradient.setColorAt(flip ? 0.0 : 0.0, QColor(m_surface.red(), m_surface.green(), m_surface.blue(),
-                                                     int(150 * alpha)));
-        gradient.setColorAt(1.0, QColor(m_surface.red(), m_surface.green(), m_surface.blue(),
-                                        int(40 * alpha)));
-        if (flip) {
-            gradient.setStart(slab.topRight());
-            gradient.setFinalStop(slab.topLeft());
-            gradient.setColorAt(0.0, QColor(m_surface.red(), m_surface.green(), m_surface.blue(),
-                                            int(150 * alpha)));
-            gradient.setColorAt(1.0, QColor(m_surface.red(), m_surface.green(), m_surface.blue(),
-                                            int(40 * alpha)));
-        }
+        const QRectF slab=QRectF(rect()).adjusted(1,1,-1,-1);
+        QColor surface=m_surface;
+        surface.setAlphaF(qBound(0.,alpha,1.));
+        painter.setBrush(surface);
         painter.setPen(Qt::NoPen);
-        painter.setBrush(gradient);
-        painter.drawRect(slab);
-
+        painter.drawRoundedRect(slab,17,17);
         const qreal size = qMin<qreal>(30, width() * 0.55);
         const QPointF center = slab.center();
         QPainterPath arrow;
@@ -137,6 +123,7 @@ protected:
 private:
     void updateHover() {
         const bool visible = (m_hovered || m_revealed) && m_available && !m_suppressed;
+        setAttribute(Qt::WA_TransparentForMouseEvents, !visible);
         m_opacity.setTarget(visible ? 1.0 : 0.0);
         if (m_reduced)
             m_opacity.reset(visible ? 1.0 : 0.0);
