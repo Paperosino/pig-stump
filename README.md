@@ -1,6 +1,20 @@
-# pig-stump — Пень свинявый
+<p align="center">
+  <img src="assets/icons/256.png" width="136" height="136" alt="Розовый пенёк с пятачком и ростком">
+</p>
+<h1 align="center">Pig Stump · Пень свинявый</h1>
+<p align="center">Просмотр, разметка и распознавание текста на снимках экрана для <a href="https://github.com/Paperosino/horse-in-coat-shell">hics</a></p>
 
-Просмотр и простое редактирование снимков экрана для hics. Открывает PNG, JPEG, WebP и другие форматы, поддерживаемые Qt; кисть, линии, стрелки, прямоугольники, овалы, пипетку по изображению, отмену и повтор, копирование и сохранение. Палитра интерфейса читается из `~/.local/state/hics/scheme.json` и обновляется при её изменении.
+![Просмотр второго из трёх снимков в Pig Stump](docs/screenshots/gallery.png)
+
+| Разметка снимка | Кадрирование |
+| :---: | :---: |
+| [![Стрелка и овал выделяют кнопку снимка экрана в hics](docs/screenshots/annotate.png)](docs/screenshots/annotate.png) | [![Выделение области с сеткой третей и размером в пикселях](docs/screenshots/crop.png)](docs/screenshots/crop.png) |
+
+Откройте несколько снимков, отметьте нужные детали стрелками или кистью и скопируйте результат. При переключении между снимками редактор сохраняет правки каждого из них. Текст на русском и английском можно распознать без подключения к сети.
+
+Pig Stump открывает PNG, JPEG, WebP и другие форматы Qt. Цвета интерфейса обновляются при изменении палитры в `~/.local/state/hics/scheme.json`.
+
+## Сборка и запуск
 
 ```sh
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
@@ -34,3 +48,7 @@ ctest --test-dir build --output-on-failure
 
 На Arch Linux запустите `makepkg -si` из `packaging/arch`. При ручной установке
 потребуются Qt Concurrent, Tesseract и пакеты tesseract-data-eng и tesseract-data-rus.
+
+## Иконка приложения
+
+[Исходник SVG](assets/icons/pig-stump.svg) и [версии PNG](assets/icons/) от 16 до 1024 пикселей устанавливаются в тему hicolor. После изменения SVG запустите `assets/icons/render.sh` для обновления PNG. Скрипту нужен `rsvg-convert` из librsvg.
