@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+ <title>Pig Stump</title>
+ <defs>
+  <linearGradient id="bark" x2="0.22" y2="1">
+   <stop stop-color="#ffb5a3"/><stop offset=".62" stop-color="#ff888f"/><stop offset="1" stop-color="#d94a70"/>
+  </linearGradient>
+  <linearGradient id="wood" x2=".2" y2="1">
+   <stop stop-color="#fff3cd"/><stop offset="1" stop-color="#ffbe92"/>
+  </linearGradient>
+ </defs>
+ <g stroke="#452339" stroke-width="9" stroke-linecap="round" stroke-linejoin="round">
+  <path d="M92 68Q78 20 34 29Q15 35 33 115M164 68Q178 20 222 29Q241 35 223 115" fill="#ff929c"/>
+  <path d="M43 69Q35 48 59 64M213 69Q221 48 197 64" fill="none" stroke="#ab395a"/>
+  <path d="M35 88C35 139 33 173 14 199Q3 220 34 222L67 218Q88 247 128 226Q168 247 189 218L222 222Q253 220 242 199C223 173 221 139 221 88Z" fill="url(#bark)"/>
+  <path d="M37 180Q34 203 24 211L55 206L61 192Q59 219 85 225L104 214Q128 223 152 214L171 225Q197 219 195 192L201 206L232 211Q222 203 219 180Q190 206 128 206T37 180" fill="#b63661" opacity=".52" stroke="none"/>
+  <ellipse cx="128" cy="87" rx="93" ry="43" fill="url(#wood)"/>
+  <g stroke="#e98c6e" stroke-width="6" fill="none">
+   <ellipse cx="128" cy="87" rx="69" ry="26"/>
+   <path d="M166 91C148 108 71 98 99 82C117 72 153 81 134 88"/>
+  </g>
+  <path d="M126 63C116 35 132 12 170 12Q169 52 126 63Z" fill="#93dc87"/>
+  <path d="M124 58Q90 57 86 25Q119 22 124 58Z" fill="#55bd88"/>
+  <path d="M124 61L143 40" fill="none" stroke-width="6"/>
+  <path d="M74 151V161M182 151V161" stroke-width="15"/>
+  <path d="M57 176H72M184 176H199" stroke="#ee526f" stroke-width="10"/>
+  <rect x="91" y="146" width="74" height="52" rx="26" fill="#ffcbba"/>
+  <path d="M115 168V177M141 168V177" stroke-width="11"/>
+ </g>
+</svg>

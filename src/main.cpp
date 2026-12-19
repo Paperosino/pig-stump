@@ -5,6 +5,7 @@
 #include "ocr.hpp"
 #include "pageedge.hpp"
 #include <QApplication>
+#include <QIcon>
 #include <QBuffer>
 #include <QButtonGroup>
 #include <QClipboard>
@@ -736,6 +737,7 @@ int main(int argc, char **argv) {
   setupDialogs(app);
   app.setApplicationName("pig-stump");
   app.setDesktopFileName("pig-stump");
+  app.setWindowIcon(QIcon(":/pig-stump/icon.png"));
   QCommandLineParser parser;
   parser.setApplicationDescription("Просмотр и редактирование снимков экрана");
   parser.addHelpOption();

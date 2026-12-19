@@ -1,7 +1,7 @@
 # Run makepkg -si in packaging/arch.
 pkgname=pig-stump
 pkgver=0.2.0
-pkgrel=2
+pkgrel=3
 pkgdesc='Screenshot editor with offline English and Russian OCR'
 arch=(x86_64)
 license=(LicenseRef-custom Apache-2.0)

@@ -1,1 +1,6 @@
-<RCC><qresource prefix="/pig-stump"><file alias="material.ttf">assets/MaterialSymbolsRounded-subset.ttf</file></qresource></RCC>
+<RCC>
+  <qresource prefix="/pig-stump">
+    <file alias="material.ttf">assets/MaterialSymbolsRounded-subset.ttf</file>
+    <file alias="icon.png">assets/icons/512.png</file>
+  </qresource>
+</RCC>
