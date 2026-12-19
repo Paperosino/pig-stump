@@ -704,6 +704,7 @@ private:
             "background:%2;} QSlider::handle:horizontal{border:1px solid "
             "%6;width:15px;margin:-5px 0;background:%5;border-radius:7px;}")
             .arg(bg, panel, text, muted, accent, onaccent));
+    carousel->setPalette(theme);
     QPalette pal = canvas->palette();
     pal.setColor(QPalette::Window, QColor(panel));
     canvas->setPalette(pal);
