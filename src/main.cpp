@@ -416,24 +416,27 @@ public:
     server->listen("pig-stump-session");
     connect(server, &QLocalServer::newConnection, this, [this] {
       while (auto socket = server->nextPendingConnection()) {
+        // A launch sends one UTF-8 path and LF. An empty path just raises us.
+        socket->setReadBufferSize(16 * 1024);
         connect(socket, &QLocalSocket::disconnected, socket,
                 &QLocalSocket::deleteLater);
-        connect(socket, &QLocalSocket::readyRead, this, [this, socket] {
-          const auto incoming = QString::fromUtf8(socket->readAll()).trimmed();
-          if (!incoming.isEmpty()) {
-            raise();
-            activateWindow();
-            openFile(incoming);
-          }
-        });
-        if (socket->canReadLine()) {
-          const auto incoming = QString::fromUtf8(socket->readAll()).trimmed();
-          if (!incoming.isEmpty()) {
-            raise();
-            activateWindow();
-            openFile(incoming);
-          }
-        }
+        QTimer::singleShot(5000, socket, &QLocalSocket::deleteLater);
+        const auto receive = [this, socket] {
+          if (!socket->canReadLine())
+            return;
+          auto line = socket->readLine();
+          line.chop(1);
+          socket->close();
+          if (isMinimized())
+            setWindowState(windowState() & ~Qt::WindowMinimized);
+          show();
+          raise();
+          activateWindow();
+          if (!line.isEmpty())
+            openFile(QString::fromUtf8(line));
+        };
+        connect(socket, &QLocalSocket::readyRead, this, receive);
+        receive();
       }
     });
     if (!reduced) {
