@@ -2,6 +2,7 @@
 #include <QColor>
 #include <QImage>
 #include <QPointF>
+#include <QPainterPath>
 #include <QVector>
 #include <QWidget>
 
@@ -10,7 +11,7 @@ class QPainter;
 class Canvas : public QWidget {
   Q_OBJECT
 public:
-  enum class Tool { Pen, Line, Arrow, Rectangle, Ellipse, Picker, Crop, Redact, Highlight, Step };
+  enum class Tool { Pen, Line, Arrow, Rectangle, Ellipse, Picker, Crop, Redact, Highlight, Step, Caption, Fill };
   explicit Canvas(QWidget *parent = nullptr);
   bool load(const QString &path, QString *error = nullptr);
   bool save(const QString &path, QString *error = nullptr);
@@ -36,6 +37,8 @@ public:
   bool editable() const { return m_editable; }
   QImage image() const { return m_doc.image; }
   void setTool(Tool tool);
+  bool setCaption(const QString &text);
+  Tool tool() const { return m_tool; }
   void setColor(const QColor &color) { m_color = color; }
   void setWidth(int width) { m_width = width; }
   void undo();
@@ -62,6 +65,7 @@ private:
   void drawMark(QImage &image, const QPointF &end);
   void paintMark(QPainter &painter, const QPointF &end);
   void pushUndo(const QImage &before);
+  QPainterPath m_caption;
   QImage m_beforeStroke;
   Document m_doc;
   Tool m_tool = Tool::Pen;

@@ -94,6 +94,19 @@ bool Canvas::save(const QString &path, QString *error) {
   emit statusChanged();
   return true;
 }
+bool Canvas::setCaption(const QString &text) {
+  if (text.trimmed().isEmpty() || text.size() > 200)
+    return false;
+  auto face = font();
+  face.setBold(true);
+  face.setPixelSize(128);
+  QPainterPath glyphs;
+  glyphs.addText(QPointF(), face, text.trimmed());
+  if (glyphs.isEmpty())
+    return false;
+  m_caption = glyphs.translated(-glyphs.boundingRect().topLeft());
+  return true;
+}
 void Canvas::setTool(Tool tool) {
   cancelInteraction();
   m_tool = tool;
@@ -113,7 +126,7 @@ QPointF Canvas::mapPoint(const QPointF &p) const {
   if (r.isEmpty())
     return {};
   const bool area = m_tool == Tool::Crop || m_tool == Tool::Redact ||
-                    m_tool == Tool::Highlight;
+                    m_tool == Tool::Highlight || m_tool == Tool::Fill;
   return {std::clamp((p.x() - r.x()) * m_doc.image.width() / r.width(), 0.0,
                      double(m_doc.image.width() - !area)),
           std::clamp((p.y() - r.y()) * m_doc.image.height() / r.height(), 0.0,
@@ -224,6 +237,7 @@ void Canvas::mousePressEvent(QMouseEvent *e) {
   m_start = m_last = pt;
   m_dragging = true;
   emit interactionChanged(true);
+  if (m_tool == Tool::Caption) update();
   if (m_tool == Tool::Pen) {
     drawMark(m_doc.image, pt);
     update();
@@ -240,6 +254,23 @@ void Canvas::paintMark(QPainter &p, const QPointF &end) {
   switch (m_tool) {
   case Tool::Pen:
     p.drawLine(m_last, end);
+    break;
+  case Tool::Caption: {
+    const auto box = m_caption.boundingRect();
+    if (box.isEmpty()) break;
+    const auto size = m_doc.image.size();
+    const double scale = std::min({(8 + 6*m_width)/128.0, size.width()/box.width(), size.height()/box.height()});
+    const double x = std::min(end.x(), size.width()-box.width()*scale);
+    const double y = std::min(end.y(), size.height()-box.height()*scale);
+    p.translate(x, y);
+    p.scale(scale, scale);
+    const QColor outline = qGray(m_color.rgb()) < 128 ? Qt::white : Qt::black;
+    p.strokePath(m_caption, QPen(outline, 8, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+    p.fillPath(m_caption, m_color);
+    break;
+  }
+  case Tool::Fill:
+    p.fillRect(r, m_color);
     break;
   case Tool::Redact:
     p.setRenderHint(QPainter::Antialiasing, false);
@@ -351,7 +382,7 @@ void Canvas::mouseReleaseEvent(QMouseEvent *e) {
         m_doc.image = std::move(next);
       }
     }
-  } else if ((m_tool == Tool::Redact || m_tool == Tool::Highlight) &&
+  } else if ((m_tool == Tool::Redact || m_tool == Tool::Highlight || m_tool == Tool::Fill) &&
              (pt.x() == m_start.x() || pt.y() == m_start.y())) {
     // An empty selection must not invalidate redo.
   } else {

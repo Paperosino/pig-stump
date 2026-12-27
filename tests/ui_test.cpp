@@ -32,7 +32,8 @@ private slots:
   for(int mode=0;mode<3;++mode){
    QVERIFY(QTest::qWaitForWindowActive(&window,1000));
    if(mode==2){
-    QContextMenuEvent rightClick(QContextMenuEvent::Mouse,button->rect().center());
+    const QPoint center=button->rect().center();
+    QContextMenuEvent rightClick(QContextMenuEvent::Mouse,center,button->mapToGlobal(center));
     QApplication::sendEvent(button,&rightClick);
    } else {
     QTest::keyClick(&window,Qt::Key_N,mode==0 ? Qt::ControlModifier : Qt::ControlModifier|Qt::ShiftModifier);
@@ -54,6 +55,54 @@ private slots:
    QTRY_VERIFY(!window.isMinimized());
    QCOMPARE(window.findChild<Carousel*>()->count(),1);
   }
+ }
+ void captionsAndFill(){
+  Window window(QString{});
+  window.show();
+  auto carousel=window.findChild<Carousel*>();
+  QImage image(480,240,QImage::Format_ARGB32_Premultiplied);
+  image.fill(Qt::white);
+  QVERIFY(carousel->addImage(image));
+  auto canvas=carousel->canvas();
+  QVERIFY(QTest::qWaitForWindowActive(&window));
+  QTimer::singleShot(0,&window,[]{
+   auto dialog=qobject_cast<QInputDialog*>(QApplication::activeModalWidget());
+   QVERIFY(dialog);
+   dialog->setTextValue("Привет, HICS");
+   dialog->accept();
+  });
+  QTest::keyClick(&window,Qt::Key_T);
+  QCOMPARE(canvas->tool(),Canvas::Tool::Caption);
+  // Offscreen has no window manager to reactivate the parent after a modal.
+  if (QGuiApplication::platformName()=="offscreen") window.activateWindow();
+  QVERIFY(QTest::qWaitForWindowActive(&window));
+  const auto point=canvas->rect().center();
+  QTest::mousePress(canvas,Qt::LeftButton,{},point);
+  QTest::mouseMove(canvas,point+QPoint(15,10));
+  QCOMPARE(canvas->image(),image);
+  QTest::mouseRelease(canvas,Qt::LeftButton,{},point+QPoint(15,10));
+  QVERIFY(canvas->image()!=image);
+  canvas->undo();
+  QCOMPARE(canvas->image(),image);
+  QTest::keyClick(&window,Qt::Key_F);
+  QCOMPARE(canvas->tool(),Canvas::Tool::Fill);
+  QTimer::singleShot(0,&window,[]{
+   auto dialog=qobject_cast<QInputDialog*>(QApplication::activeModalWidget());
+   QVERIFY(dialog);
+   dialog->reject();
+  });
+  QTest::keyClick(&window,Qt::Key_T);
+  QCOMPARE(canvas->tool(),Canvas::Tool::Fill);
+  if (QGuiApplication::platformName()=="offscreen") window.activateWindow();
+  QVERIFY(QTest::qWaitForWindowActive(&window));
+  const auto center = canvas->rect().center();
+  const int radius=qBound(2,qMin(canvas->width()-24,canvas->height()-24)/8,40);
+  QTest::mousePress(canvas,Qt::LeftButton,{},center-QPoint(radius,radius));
+  QVERIFY2(canvas->interacting(),qPrintable(QString("Canvas %1 x %2").arg(canvas->width()).arg(canvas->height())));
+  QTest::mouseRelease(canvas,Qt::LeftButton,{},center+QPoint(radius,radius));
+  QCOMPARE(canvas->image().pixelColor(240,120),QColor("#ff5454"));
+  canvas->undo();
+  QCOMPARE(canvas->image(),image);
  }
  void shortToolRailScrollsByDragging(){
   Window window(QString{});window.resize(420,350);window.show();QTest::qWait(250);

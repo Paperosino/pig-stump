@@ -9,6 +9,8 @@
 #include <QBuffer>
 #include <QButtonGroup>
 #include <QClipboard>
+#include <QInputDialog>
+#include <QLineEdit>
 #include <QCloseEvent>
 #include <QColorDialog>
 #include <QCommandLineParser>
@@ -272,10 +274,14 @@ public:
       auto button = iconButton(glyph, tip);
       button->setCheckable(true);
       button->setFilledAccent(true);
-      group->addButton(button);
+      group->addButton(button, static_cast<int>(tool));
       const int slot = grid->count();
       grid->addWidget(button, slot / 2, slot % 2);
-      connect(button, &QPushButton::clicked, this, [this, tool] {
+      connect(button, &QPushButton::clicked, this, [this, tool, group] {
+        if (tool == Canvas::Tool::Caption && !editCaption()) {
+          group->button(static_cast<int>(canvas->tool()))->setChecked(true);
+          return;
+        }
         canvas->setTool(tool);
         canvas->setFocus();
         refresh();
@@ -285,11 +291,13 @@ public:
       return button;
     };
     addTool(0xe746, Canvas::Tool::Pen, "Рисование от руки")->setChecked(true);
-    addTool(0xf108, Canvas::Tool::Line, "Прямая линия");
-    addTool(0xe941, Canvas::Tool::Arrow, "Стрелка");
-    addTool(0xeb54, Canvas::Tool::Rectangle, "Прямоугольник");
-    addTool(0xef4a, Canvas::Tool::Ellipse, "Овал");
+    addTool(0xf108, Canvas::Tool::Line, "Линия · Shift — шаг 45°");
+    addTool(0xe941, Canvas::Tool::Arrow, "Стрелка · Shift — шаг 45°");
+    addTool(0xeb54, Canvas::Tool::Rectangle, "Прямоугольник · Shift — квадрат");
+    addTool(0xef4a, Canvas::Tool::Ellipse, "Овал · Shift — круг");
     addTool(0xe3b8, Canvas::Tool::Picker, "Взять цвет из снимка");
+    auto caption = addTool(0xe264, Canvas::Tool::Caption, "Подпись (T)");
+    auto fill = addTool(0xe23a, Canvas::Tool::Fill, "Заливка прямоугольника (F)");
     auto highlight = addTool(0xe6d1, Canvas::Tool::Highlight, "Маркер (H)");
     auto redact =
         addTool(0xe8f5, Canvas::Tool::Redact, "Закрыть данные чёрным (B)");
@@ -302,6 +310,8 @@ public:
       paletteBar->setEnabled(!redact->isChecked() && !crop->isChecked());
       if (canvas->image().isNull())
         hint->setText("Откройте снимок или нажмите Ctrl+V");
+      else if (caption->isChecked())
+        hint->setText("Перетащите подпись · T — изменить текст");
       else if (step->isChecked())
         hint->setText(QString("Шаг %1 · щёлкните на снимке")
                           .arg(canvas->document().step));
@@ -361,10 +371,14 @@ public:
     pixels->setMinimumWidth(pixels->fontMetrics().horizontalAdvance("32 px"));
     pixels->setAlignment(Qt::AlignCenter);
     options->addWidget(pixels);
-    connect(width, &QSlider::valueChanged, pixels, [pixels](int value) {
-      pixels->setText(QString("%1 px").arg(value));
-    });
-
+    auto updateSize = [=] {
+      const auto label = caption->isChecked() ? "Размер текста" : "Толщина линии";
+      width->setToolTip(label);
+      width->setAccessibleName(label);
+      pixels->setText(QString("%1 px").arg(caption->isChecked() ? 8 + 6*width->value() : width->value()));
+    };
+    connect(width, &QSlider::valueChanged, pixels, updateSize);
+    connect(group, &QButtonGroup::buttonClicked, pixels, updateSize);
     connect(width, &QSlider::valueChanged, canvas, &Canvas::setWidth);
     connect(custom, &QPushButton::clicked, this, [this] {
       auto color = QColorDialog::getColor(currentColor, this, "Цвет линии",
@@ -445,6 +459,8 @@ public:
     shortcut(QKeySequence::Paste, [paste] { paste->click(); });
     shortcut(QKeySequence::New, [capture] { capture->click(); });
     shortcut(QKeySequence("Ctrl+Shift+N"), [requestCapture] { requestCapture(true); });
+    shortcut(QKeySequence("T"), [caption] { caption->click(); });
+    shortcut(QKeySequence("F"), [fill] { fill->click(); });
     shortcut(QKeySequence("H"), [highlight] { highlight->click(); });
     shortcut(QKeySequence("B"), [redact] { redact->click(); });
     shortcut(QKeySequence("N"), [step] { step->click(); });
@@ -570,6 +586,25 @@ protected:
   }
 
 private:
+  QString captionText;
+  bool editCaption() {
+    QInputDialog dialog(this);
+    dialog.setWindowTitle("Подпись на снимке");
+    dialog.setLabelText("Текст подписи");
+    dialog.setTextValue(captionText);
+    dialog.setOkButtonText("Разместить");
+    dialog.setCancelButtonText("Отмена");
+    dialog.setMinimumWidth(360);
+    if (auto input = dialog.findChild<QLineEdit *>()) {
+      input->setMaxLength(200);
+      input->setPlaceholderText("Введите текст");
+      input->selectAll();
+    }
+    if (dialog.exec() != QDialog::Accepted ||
+        !canvas->setCaption(dialog.textValue())) return false;
+    captionText = dialog.textValue();
+    return true;
+  }
   void selectColor(const QColor &color) {
     currentColor = color;
     canvas->setColor(color);
