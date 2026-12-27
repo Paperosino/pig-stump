@@ -22,13 +22,20 @@ public:
     QString path;
     qint64 savedKey = 0;
     int step = 1;
+    double scale = 0; // zero follows the viewport
+    QPointF center; // source pixels
     bool modified() const { return image.cacheKey() != savedKey; }
   };
   static bool read(const QString &path, Document &document, QString *error);
   Document document() const { return m_doc; }
   void restore(const Document &document);
   void rotate(int degrees);
-  bool interacting() const { return m_dragging; }
+  bool interacting() const { return m_dragging || m_panButton != Qt::NoButton; }
+  double scale() const;
+  bool fitted() const { return m_doc.scale == 0; }
+  void fit();
+  void zoom(double factor);
+  void actualSize();
   void cancelInteraction();
   void clear();
   // Editing is a per-entry mode: the carousel hides its paging controls while
@@ -47,6 +54,7 @@ public:
   QString filePath() const { return m_doc.path; }
   QSize minimumSizeHint() const override { return {240, 180}; }
 signals:
+  void viewChanged();
   void colorPicked(const QColor &color);
   void statusChanged();
   // Emitted around a stroke: the carousel hides its paging controls while a
@@ -54,12 +62,23 @@ signals:
   void interactionChanged(bool active);
 
 protected:
+  void wheelEvent(QWheelEvent *) override;
+  void keyPressEvent(QKeyEvent *) override;
+  void keyReleaseEvent(QKeyEvent *) override;
+  void focusOutEvent(QFocusEvent *) override;
+  void resizeEvent(QResizeEvent *) override;
   void paintEvent(QPaintEvent *) override;
   void mousePressEvent(QMouseEvent *) override;
   void mouseMoveEvent(QMouseEvent *) override;
   void mouseReleaseEvent(QMouseEvent *) override;
 
 private:
+  double fitScale() const;
+  void zoomAt(double next, QPointF anchor);
+  void panTo(QPointF point);
+  Qt::MouseButton m_panButton = Qt::NoButton;
+  bool m_space = false;
+  QPointF m_panStart, m_oldCenter, m_panOrigin;
   QPointF mapPoint(const QPointF &point) const;
   QRectF imageRect() const;
   void drawMark(QImage &image, const QPointF &end);

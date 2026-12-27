@@ -223,6 +223,42 @@ public:
     dimensions->setObjectName("subtitle");
     info = dimensions;
     footer->addWidget(info);
+    zoomBar = new QWidget;
+    zoomBar->setObjectName("zoomBar");
+    auto zoomLayout = new QHBoxLayout(zoomBar);
+    zoomLayout->setContentsMargins(2, 2, 2, 2);
+    zoomLayout->setSpacing(1);
+    auto zoomButton = [=](const QString &text, const QString &label) {
+      auto button = new QPushButton(text);
+      button->setAccessibleName(label);
+      button->setToolTip(label);
+      button->setFocusPolicy(Qt::TabFocus);
+      button->setCursor(Qt::PointingHandCursor);
+      button->setMinimumSize(28,26);
+      button->setSizePolicy(QSizePolicy::Minimum,QSizePolicy::Fixed);
+      zoomLayout->addWidget(button);
+      return button;
+    };
+    auto minus = zoomButton("−","Отдалить (Ctrl+−)");
+    auto percent = zoomButton("", "100% (Ctrl+1) · Вписать (Ctrl+0) · Ctrl+колесо — масштаб · СКМ — перемещение");
+    auto plus = zoomButton("+","Приблизить (Ctrl++)");
+    auto fit = zoomButton("Вписать","Показать весь снимок (Ctrl+0)");
+    footer->addWidget(zoomBar);
+    connect(minus, &QPushButton::clicked, this, [this]{canvas->zoom(.8);});
+    connect(plus, &QPushButton::clicked, this, [this]{canvas->zoom(1.25);});
+    connect(percent, &QPushButton::clicked, this, [this]{
+      if (!canvas->fitted() && qFuzzyCompare(canvas->scale(),1.)) canvas->fit();
+      else canvas->actualSize();
+    });
+    connect(fit, &QPushButton::clicked, canvas, &Canvas::fit);
+    auto syncZoom = [this, percent, fit] {
+      const auto ratio = canvas->scale()*100;
+      percent->setText(QString::number(ratio, 'f', ratio < 10 ? 1 : 0) + "%");
+      fit->setEnabled(!canvas->fitted());
+    };
+    connect(canvas, &Canvas::viewChanged, this, syncZoom);
+    connect(canvas, &Canvas::statusChanged, this, syncZoom);
+    syncZoom();
     layout->addLayout(footer);
     connect(paste, &QPushButton::clicked, this, [this] {
       if (canvas->interacting())
@@ -461,6 +497,11 @@ public:
       auto s = new QShortcut(key, this);
       connect(s, &QShortcut::activated, this, fn);
     };
+    shortcut(QKeySequence("Ctrl++"), [plus] { plus->click(); });
+    shortcut(QKeySequence("Ctrl+="), [plus] { plus->click(); });
+    shortcut(QKeySequence("Ctrl+-"), [minus] { minus->click(); });
+    shortcut(QKeySequence("Ctrl+0"), [this] { canvas->fit(); });
+    shortcut(QKeySequence("Ctrl+1"), [this] { canvas->actualSize(); });
     shortcut(QKeySequence::Paste, [paste] { paste->click(); });
     shortcut(QKeySequence::New, [capture] { capture->click(); });
     shortcut(QKeySequence("Ctrl+Shift+N"), [requestCapture] { requestCapture(true); });
@@ -561,7 +602,8 @@ protected:
   void resizeEvent(QResizeEvent *event) override {
     QMainWindow::resizeEvent(event);
 
-    hintLabel->setVisible(width() >= 625);
+    hintLabel->setVisible(width() >= 850);
+    info->setVisible(width() >= 550);
     const bool wide = width() >= 820;
     if (wide != (header->indexOf(paletteBar) >= 0)) {
       if (wide) {
@@ -814,6 +856,7 @@ private:
     for (auto b : {copy, save, closeImage})
       b->setEnabled(has);
     ocr->setEnabled(has && !recognizing);
+    zoomBar->setVisible(has);
     toolsScroll->setVisible(has);
     toolsScroll->widget()->setEnabled(has);
     undoButton->setEnabled(!doc.undo.isEmpty());
@@ -831,7 +874,7 @@ private:
   QColor currentColor{"#ff5454"};
   QHBoxLayout *header, *paletteRow;
   QLabel *hintLabel;
-  QWidget *paletteBar;
+  QWidget *paletteBar, *zoomBar;
   QScrollArea *toolsScroll;
   QLabel *info;
   QPointer<QProcess> publisher;
@@ -919,6 +962,10 @@ private:
         )"
             "QMainWindow{background:%1;color:%3;font-size:13px;} "
             "QWidget{color:%3;font-size:13px;} QWidget#root{background:%1;} "
+            "QWidget#zoomBar{background:%2;border-radius:15px;}"
+            "QWidget#zoomBar QPushButton{color:%3;background:transparent;border:0;padding:0 6px;border-radius:12px;}"
+            "QWidget#zoomBar QPushButton:disabled{color:%4;}"
+            "QWidget#zoomBar QPushButton:focus,QWidget#zoomBar QPushButton:pressed{background:%5;color:%6;}"
             "QLabel#subtitle{color:%4;} QWidget#tools{background:%2;border-radius:20px;} "
             "ExpressiveButton{border:none;background:transparent;} "
             "QWidget#canvas{background:%2;border-radius:16px;} "

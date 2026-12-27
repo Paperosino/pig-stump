@@ -155,6 +155,23 @@ private slots:
    window.grab().save(qEnvironmentVariable("HICS_SHOT_DIR")+"/editor.png");
   }
  }
+ void galleryRemembersView(){
+  Carousel carousel;
+  QImage image(600,400,QImage::Format_ARGB32_Premultiplied);
+  image.fill(Qt::red);
+  QVERIFY(carousel.addImage(image));
+  auto canvas=carousel.canvas();
+  canvas->actualSize();
+  canvas->zoom(3);
+  const auto center=canvas->document().center;
+  image.fill(Qt::blue);
+  QVERIFY(carousel.addImage(image));
+  QVERIFY(canvas->fitted());
+  carousel.select(0,false);
+  QCOMPARE(canvas->scale(),3.);
+  QCOMPARE(canvas->document().center,center);
+  QVERIFY(canvas->document().undo.isEmpty());
+ }
  void watchNewScreenshots(){
   QTemporaryDir tmp;
   QVERIFY(tmp.isValid());
@@ -405,6 +422,7 @@ private slots:
   QSignalSpy spy(copy,&QPushButton::clicked);
   carousel->canvas()->rotate(90);
   const auto edited=carousel->canvas()->image();
+  carousel->canvas()->zoom(4);
   copy->click();
   QCOMPARE(spy.count(),1);
   if(QApplication::platformName().startsWith("wayland")){

@@ -7,6 +7,48 @@
 class EditorTest : public QObject {
  Q_OBJECT
 private slots:
+ void zoomAndPanKeepSourceCoordinates(){
+  Canvas c;
+  c.resize(224,224);
+  Canvas::Document doc;
+  doc.image=QImage(400,400,QImage::Format_ARGB32_Premultiplied);
+  doc.image.fill(Qt::white);
+  doc.savedKey=doc.image.cacheKey();
+  c.restore(doc);
+  QCOMPARE(c.scale(),0.5);
+  c.actualSize();
+  QCOMPARE(c.scale(),1.);
+  QWheelEvent wheel(QPointF(162,112),QPointF(162,112),{},QPoint(0,120),
+                    Qt::NoButton,Qt::ControlModifier,Qt::NoScrollPhase,false);
+  QApplication::sendEvent(&c,&wheel);
+  QCOMPARE(c.scale(),1.25);
+  QCOMPARE(c.document().center,QPointF(210,200));
+  QTest::mousePress(&c,Qt::MiddleButton,{},QPoint(112,112));
+  QTest::mouseRelease(&c,Qt::MiddleButton,{},QPoint(162,112));
+  QCOMPARE(c.document().center,QPointF(170,200));
+  QTest::keyPress(&c,Qt::Key_Space);
+  QTest::mousePress(&c,Qt::LeftButton,{},QPoint(112,112));
+  QTest::mouseMove(&c,QPoint(170,120));
+  c.cancelInteraction();
+  QTest::mouseRelease(&c,Qt::LeftButton,{},QPoint(170,120));
+  QTest::keyRelease(&c,Qt::Key_Space);
+  QCOMPARE(c.document().center,QPointF(170,200));
+  QVERIFY(!c.modified());
+  QVERIFY(c.document().undo.isEmpty());
+  c.setColor(Qt::red);
+  QTest::mouseClick(&c,Qt::LeftButton,{},QPoint(112,112));
+  QCOMPARE(c.image().pixelColor(170,200),QColor(Qt::red));
+  QTemporaryDir tmp;
+  const auto file=tmp.filePath("all.png");
+  QVERIFY(c.save(file));
+  QCOMPARE(QImage(file).size(),QSize(400,400));
+  c.undo();
+  QCOMPARE(c.scale(),1.25);
+  c.fit();
+  QCOMPARE(c.scale(),0.5);
+  QCOMPARE(c.image(),doc.image);
+ }
+
  void shiftConstrainsDrawing() {
   Canvas c;
   c.resize(124,124);

@@ -3,6 +3,8 @@
 #include <QImageReader>
 #include <QImageWriter>
 #include <QMouseEvent>
+#include <QWheelEvent>
+#include <QKeyEvent>
 #include <QPainter>
 #include <QPainterPath>
 #include <QSaveFile>
@@ -49,17 +51,26 @@ void Canvas::restore(const Document &document) {
 }
 void Canvas::clear() { restore({}); }
 void Canvas::rotate(int degrees) {
-  if (m_doc.image.isNull() || m_dragging || degrees % 90 || degrees % 360 == 0)
+  if (m_doc.image.isNull() || interacting() || degrees % 90 || degrees % 360 == 0)
     return;
   auto next = m_doc.image.transformed(QTransform().rotate(degrees));
   if (next.isNull())
     return;
   pushUndo(m_doc.image);
   m_doc.image = std::move(next);
+  m_doc.scale = 0;
   update();
   emit statusChanged();
 }
 void Canvas::cancelInteraction() {
+  if (m_panButton != Qt::NoButton) {
+    m_doc.center = m_oldCenter;
+    m_panButton = Qt::NoButton;
+    setCursor(m_space ? Qt::OpenHandCursor : Qt::CrossCursor);
+    update();
+    emit interactionChanged(false);
+    return;
+  }
   if (!m_dragging)
     return;
   m_dragging = false;
@@ -116,14 +127,94 @@ void Canvas::setTool(Tool tool) {
   m_tool = tool;
   setCursor(Qt::CrossCursor);
 }
+double Canvas::fitScale() const {
+  if (m_doc.image.isNull())
+    return 1;
+  return std::min(double(qMax(1, width() - 24)) / m_doc.image.width(),
+                  double(qMax(1, height() - 24)) / m_doc.image.height());
+}
+double Canvas::scale() const { return fitted() ? fitScale() : m_doc.scale; }
 QRectF Canvas::imageRect() const {
   if (m_doc.image.isNull())
     return {};
-  QSizeF size = m_doc.image.size();
-  size.scale(QSizeF(width() - 24, height() - 24), Qt::KeepAspectRatio);
-  return QRectF(
-      QPointF((width() - size.width()) / 2, (height() - size.height()) / 2),
-      size);
+  const double k = scale();
+  const QSizeF size = QSizeF(m_doc.image.size()) * k;
+  const auto origin = [this, k](double viewport, double length, double center) {
+    if (fitted() || length <= viewport - 24)
+      return (viewport - length) / 2;
+    return std::clamp(viewport / 2 - center * k, viewport - 12 - length, 12.);
+  };
+  return {QPointF(origin(width(), size.width(), m_doc.center.x()),
+                  origin(height(), size.height(), m_doc.center.y())),
+          size};
+}
+void Canvas::resizeEvent(QResizeEvent *) { emit viewChanged(); }
+void Canvas::fit() {
+  if (interacting() || fitted())
+    return;
+  m_doc.scale = 0;
+  update();
+  emit statusChanged();
+}
+void Canvas::zoomAt(double next, QPointF anchor) {
+  if (interacting() || m_doc.image.isNull() || !std::isfinite(next) ||
+      next <= 0)
+    return;
+  const auto target = imageRect();
+  const QPointF middle(width() / 2., height() / 2.);
+  if (!target.contains(anchor))
+    anchor = middle;
+  const auto source = (anchor - target.topLeft()) / scale();
+  m_doc.scale =
+      std::clamp(next, std::min(fitScale(), 0.05), std::max(fitScale(), 32.));
+  m_doc.center = source + (middle - anchor) / scale();
+  update();
+  emit statusChanged();
+}
+void Canvas::actualSize() { zoomAt(1., QPointF(width() / 2., height() / 2.)); }
+void Canvas::zoom(double factor) {
+  zoomAt(scale() * factor, QPointF(width() / 2., height() / 2.));
+}
+void Canvas::wheelEvent(QWheelEvent *event) {
+  if (m_doc.image.isNull() ||
+      !event->modifiers().testFlag(Qt::ControlModifier)) {
+    event->ignore();
+    return;
+  }
+  const int dy = event->angleDelta().y() ? event->angleDelta().y()
+                                         : event->pixelDelta().y();
+  if (dy)
+    zoomAt(scale() * std::pow(1.25, dy / 120.), event->position());
+  event->accept();
+}
+void Canvas::keyPressEvent(QKeyEvent *e) {
+  if (e->key() == Qt::Key_Space && !interacting()) {
+    m_space = true;
+    setCursor(Qt::OpenHandCursor);
+  } else
+    QWidget::keyPressEvent(e);
+}
+void Canvas::keyReleaseEvent(QKeyEvent *e) {
+  if (e->key() != Qt::Key_Space)
+    return QWidget::keyReleaseEvent(e);
+  if (e->isAutoRepeat())
+    return;
+  m_space = false;
+  if (m_panButton == Qt::NoButton)
+    setCursor(Qt::CrossCursor);
+}
+void Canvas::focusOutEvent(QFocusEvent *e) {
+  m_space = false;
+  if (m_panButton != Qt::NoButton)
+    cancelInteraction();
+  setCursor(Qt::CrossCursor);
+  QWidget::focusOutEvent(e);
+}
+void Canvas::panTo(QPointF point) {
+  if (!fitted()) {
+    m_doc.center = m_panOrigin - (point - m_panStart) / scale();
+    update();
+  }
 }
 QPointF Canvas::mapPoint(const QPointF &p) const {
   const QRectF r = imageRect();
@@ -148,7 +239,7 @@ void Canvas::paintEvent(QPaintEvent *) {
   p.fillRect(rect(), palette().color(QPalette::Window));
   if (m_doc.image.isNull())
     return;
-  p.setRenderHint(QPainter::SmoothPixmapTransform);
+  p.setRenderHint(QPainter::SmoothPixmapTransform, fitted() || scale() < 2);
   const auto target = imageRect();
   p.drawImage(target, m_doc.image);
   if (m_dragging && m_tool == Tool::Crop) {
@@ -207,27 +298,40 @@ void Canvas::pushUndo(const QImage &before) {
   m_doc.redo.clear();
 }
 void Canvas::undo() {
-  if (m_dragging || m_doc.undo.isEmpty())
+  if (interacting() || m_doc.undo.isEmpty())
     return;
   m_doc.redo.append({m_doc.image, m_doc.step});
   auto previous = m_doc.undo.takeLast();
+  if (previous.image.size() != m_doc.image.size()) m_doc.scale = 0;
   m_doc.image = std::move(previous.image);
   m_doc.step = previous.step;
   update();
   emit statusChanged();
 }
 void Canvas::redo() {
-  if (m_dragging || m_doc.redo.isEmpty())
+  if (interacting() || m_doc.redo.isEmpty())
     return;
   m_doc.undo.append({m_doc.image, m_doc.step});
   auto previous = m_doc.redo.takeLast();
+  if (previous.image.size() != m_doc.image.size()) m_doc.scale = 0;
   m_doc.image = std::move(previous.image);
   m_doc.step = previous.step;
   update();
   emit statusChanged();
 }
 void Canvas::mousePressEvent(QMouseEvent *e) {
-  if (e->button() != Qt::LeftButton || m_doc.image.isNull() ||
+  if (interacting() || m_doc.image.isNull()) return;
+  setFocus(Qt::MouseFocusReason);
+  if (e->button()==Qt::MiddleButton || (m_space && e->button()==Qt::LeftButton)) {
+    m_panButton = e->button();
+    m_panStart = e->position();
+    m_oldCenter = m_doc.center;
+    m_panOrigin = (QPointF(width()/2.,height()/2.) - imageRect().topLeft())/scale();
+    setCursor(Qt::ClosedHandCursor);
+    emit interactionChanged(true);
+    return;
+  }
+  if (e->button() != Qt::LeftButton ||
       !imageRect().contains(e->position()))
     return;
   auto pt = mapPoint(e->position());
@@ -257,7 +361,8 @@ void Canvas::paintMark(QPainter &p, const QPointF &end) {
   const QRectF r = QRectF(m_start, end).normalized();
   switch (m_tool) {
   case Tool::Pen:
-    p.drawLine(m_last, end);
+    if (m_last == end) p.drawPoint(end);
+    else p.drawLine(m_last, end);
     break;
   case Tool::Caption: {
     const auto box = m_caption.boundingRect();
@@ -360,6 +465,7 @@ static QPointF constrainedEnd(Canvas::Tool tool, Qt::KeyboardModifiers modifiers
 }
 
 void Canvas::mouseMoveEvent(QMouseEvent *e) {
+  if (m_panButton!=Qt::NoButton) return panTo(e->position());
   if (!m_dragging)
     return;
   const auto pt = constrainedEnd(m_tool, e->modifiers(), m_start,
@@ -370,6 +476,14 @@ void Canvas::mouseMoveEvent(QMouseEvent *e) {
   update();
 }
 void Canvas::mouseReleaseEvent(QMouseEvent *e) {
+  if (m_panButton!=Qt::NoButton && m_panButton==e->button()) {
+    panTo(e->position());
+    m_panButton = Qt::NoButton;
+    setCursor(m_space ? Qt::OpenHandCursor : Qt::CrossCursor);
+    emit interactionChanged(false);
+    emit statusChanged();
+    return;
+  }
   if (e->button() != Qt::LeftButton || !m_dragging)
     return;
   const auto pt = constrainedEnd(m_tool, e->modifiers(), m_start,
@@ -384,6 +498,7 @@ void Canvas::mouseReleaseEvent(QMouseEvent *e) {
       if (!next.isNull()) {
         pushUndo(m_doc.image);
         m_doc.image = std::move(next);
+        m_doc.scale = 0;
       }
     }
   } else if ((m_tool == Tool::Redact || m_tool == Tool::Highlight || m_tool == Tool::Fill) &&
