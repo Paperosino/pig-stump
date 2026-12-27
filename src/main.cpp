@@ -343,6 +343,8 @@ public:
     auto redact =
         addTool(0xe8f5, Canvas::Tool::Redact, "Закрыть данные чёрным (B)");
     auto step = addTool(0xe400, Canvas::Tool::Step, "Пронумеровать шаги (N)");
+    auto loupe = addTool(0xe8ff, Canvas::Tool::Loupe, "Лупа ×2 (L)");
+    auto spotlight = addTool(0xe3dc, Canvas::Tool::Spotlight, "Фокус (S)");
     auto crop = addTool(0xe3be, Canvas::Tool::Crop, "Кадрировать");
     crop->setToolTip("Кадрировать (C) · выделите область мышью");
 
@@ -351,6 +353,10 @@ public:
       paletteBar->setEnabled(!redact->isChecked() && !crop->isChecked());
       if (canvas->image().isNull())
         hint->setText("Откройте снимок или нажмите Ctrl+V");
+      else if (loupe->isChecked())
+        hint->setText("Выделите деталь для увеличения вдвое");
+      else if (spotlight->isChecked())
+        hint->setText("Выделите область, чтобы затемнить фон");
       else if (caption->isChecked())
         hint->setText("Перетащите подпись · T — изменить текст");
       else if (step->isChecked())
@@ -505,6 +511,8 @@ public:
     shortcut(QKeySequence::Paste, [paste] { paste->click(); });
     shortcut(QKeySequence::New, [capture] { capture->click(); });
     shortcut(QKeySequence("Ctrl+Shift+N"), [requestCapture] { requestCapture(true); });
+    shortcut(QKeySequence("L"), [loupe] { loupe->click(); });
+    shortcut(QKeySequence("S"), [spotlight] { spotlight->click(); });
     shortcut(QKeySequence("T"), [caption] { caption->click(); });
     shortcut(QKeySequence("F"), [fill] { fill->click(); });
     shortcut(QKeySequence("H"), [highlight] { highlight->click(); });

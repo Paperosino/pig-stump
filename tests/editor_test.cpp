@@ -7,6 +7,38 @@
 class EditorTest : public QObject {
  Q_OBJECT
 private slots:
+ void spotlightAndLoupe(){
+  Canvas c;
+  c.resize(124,124);
+  Canvas::Document doc;
+  doc.image=QImage(100,100,QImage::Format_ARGB32_Premultiplied);
+  doc.image.fill(Qt::white);
+  for(int x=55;x<=59;++x)
+   for(int y=30;y<=70;++y)doc.image.setPixelColor(x,y,Qt::blue);
+  doc.savedKey=doc.image.cacheKey();
+  c.restore(doc);
+  auto mark=[&](Canvas::Tool tool) {
+   c.setTool(tool);
+   QTest::mousePress(&c,Qt::LeftButton,{},QPoint(92,92));
+   QTest::mouseMove(&c,QPoint(32,32));
+   QCOMPARE(c.image(),doc.image);
+   QTest::mouseRelease(&c,Qt::LeftButton,{},QPoint(32,32));
+  };
+  mark(Canvas::Tool::Loupe);
+  QCOMPARE(c.image().pixelColor(65,50),QColor(Qt::blue));
+  QCOMPARE(c.image().pixelColor(26,26),QColor(Qt::white));
+  c.undo();
+  QCOMPARE(c.image(),doc.image);
+  mark(Canvas::Tool::Spotlight);
+  QCOMPARE(c.image().pixelColor(50,50),QColor(Qt::white));
+  QVERIFY(c.image().pixelColor(5,5).red()<120);
+  c.undo();
+  QTest::mouseClick(&c,Qt::LeftButton,{},QPoint(50,50));
+  QVERIFY(!c.modified());
+  c.redo();
+  QVERIFY(c.image().pixelColor(5,5).red()<120);
+ }
+
  void zoomAndPanKeepSourceCoordinates(){
   Canvas c;
   c.resize(224,224);

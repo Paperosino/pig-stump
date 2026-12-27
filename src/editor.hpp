@@ -11,7 +11,7 @@ class QPainter;
 class Canvas : public QWidget {
   Q_OBJECT
 public:
-  enum class Tool { Pen, Line, Arrow, Rectangle, Ellipse, Picker, Crop, Redact, Highlight, Step, Caption, Fill };
+  enum class Tool { Pen, Line, Arrow, Rectangle, Ellipse, Picker, Crop, Redact, Highlight, Step, Caption, Fill, Spotlight, Loupe };
   explicit Canvas(QWidget *parent = nullptr);
   bool load(const QString &path, QString *error = nullptr);
   bool save(const QString &path, QString *error = nullptr);

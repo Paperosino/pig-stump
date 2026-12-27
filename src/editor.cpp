@@ -74,6 +74,7 @@ void Canvas::cancelInteraction() {
   if (!m_dragging)
     return;
   m_dragging = false;
+  if (m_tool == Tool::Loupe) m_beforeStroke = {};
   if (m_tool == Tool::Pen)
     m_doc.image = std::exchange(m_beforeStroke, QImage{});
   update();
@@ -221,7 +222,8 @@ QPointF Canvas::mapPoint(const QPointF &p) const {
   if (r.isEmpty())
     return {};
   const bool area = m_tool == Tool::Crop || m_tool == Tool::Redact ||
-                    m_tool == Tool::Highlight || m_tool == Tool::Fill;
+                    m_tool == Tool::Highlight || m_tool == Tool::Fill ||
+                    m_tool == Tool::Spotlight || m_tool == Tool::Loupe;
   return {std::clamp((p.x() - r.x()) * m_doc.image.width() / r.width(), 0.0,
                      double(m_doc.image.width() - !area)),
           std::clamp((p.y() - r.y()) * m_doc.image.height() / r.height(), 0.0,
@@ -340,7 +342,7 @@ void Canvas::mousePressEvent(QMouseEvent *e) {
     emit colorPicked(m_color);
     return;
   }
-  if (m_tool == Tool::Pen)
+  if (m_tool == Tool::Pen || m_tool == Tool::Loupe)
     m_beforeStroke = m_doc.image;
   m_start = m_last = pt;
   m_dragging = true;
@@ -376,6 +378,32 @@ void Canvas::paintMark(QPainter &p, const QPointF &end) {
     const QColor outline = qGray(m_color.rgb()) < 128 ? Qt::white : Qt::black;
     p.strokePath(m_caption, QPen(outline, 8, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
     p.fillPath(m_caption, m_color);
+    break;
+  }
+  case Tool::Spotlight: {
+    if (r.isEmpty()) break;
+    QPainterPath shade;
+    shade.addRect(QRectF(m_doc.image.rect()));
+    shade.addRect(r);
+    p.fillPath(shade, QColor(0, 0, 0, 158));
+    p.drawRect(r);
+    break;
+  }
+  case Tool::Loupe: {
+    if (r.isEmpty()) break;
+    const auto diameter = qMin(r.width(), r.height());
+    QRectF lens(0, 0, diameter, diameter);
+    lens.moveCenter(r.center());
+    QPainterPath mask;
+    mask.addEllipse(lens);
+    p.save();
+    p.setClipPath(mask, Qt::IntersectClip);
+    p.setRenderHint(QPainter::SmoothPixmapTransform, true);
+    // Always sample the pre-drag pixels, including during final compositing.
+    const auto source = lens.adjusted(diameter/4, diameter/4, -diameter/4, -diameter/4);
+    p.drawImage(lens, m_beforeStroke, source);
+    p.restore();
+    p.drawEllipse(lens);
     break;
   }
   case Tool::Fill:
@@ -501,13 +529,16 @@ void Canvas::mouseReleaseEvent(QMouseEvent *e) {
         m_doc.scale = 0;
       }
     }
+  } else if ((m_tool == Tool::Loupe || m_tool == Tool::Spotlight) &&
+             (std::abs(pt.x()-m_start.x()) < 2 || std::abs(pt.y()-m_start.y()) < 2)) {
+    m_beforeStroke = {};
   } else if ((m_tool == Tool::Redact || m_tool == Tool::Highlight || m_tool == Tool::Fill) &&
              (pt.x() == m_start.x() || pt.y() == m_start.y())) {
     // An empty selection must not invalidate redo.
   } else {
     pushUndo(m_tool == Tool::Pen ? m_beforeStroke : m_doc.image);
-    m_beforeStroke = {};
     drawMark(m_doc.image, pt);
+    m_beforeStroke = {};
     if (m_tool == Tool::Step)
       ++m_doc.step;
   }
