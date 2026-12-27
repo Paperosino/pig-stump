@@ -14,6 +14,8 @@
 #include <QElapsedTimer>
 #include <QDir>
 #include <QFileInfo>
+#include <QFileSystemWatcher>
+#include <QSet>
 #include <QPainter>
 #include <QParallelAnimationGroup>
 #include <QPropertyAnimation>
@@ -57,6 +59,11 @@ public:
             m_pointerInside = false;
             updateEdgeState();
         });
+        m_rescan.setSingleShot(true);
+        const auto schedule = [this] { m_rescan.start(120); };
+        connect(&m_watcher, &QFileSystemWatcher::directoryChanged, this, schedule);
+        connect(&m_watcher, &QFileSystemWatcher::fileChanged, this, schedule);
+        connect(&m_rescan, &QTimer::timeout, this, &Carousel::adoptPending);
         m_canvas->setMouseTracking(true);
         setMouseTracking(true);
     }
@@ -64,12 +71,15 @@ public:
     // Follows the directory the shell saves screenshots into, so a shot taken
     // while this window is open joins the strip without a second launch.
     void startWatching(const QString &directory) {
-        m_directory = directory;
-        if (directory.isEmpty())
-            return;
-        m_seen = currentSnapshot();
-        if (m_watchId == 0)
-            m_watchId = startTimer(900);
+        m_rescan.stop();
+        const auto paths = m_watcher.directories() + m_watcher.files();
+        if (!paths.isEmpty()) m_watcher.removePaths(paths);
+        m_seen.clear();
+        m_directory = directory.isEmpty() ? QString{} : QDir(directory).absolutePath();
+        if (m_directory.isEmpty()) return;
+        armDirectory();
+        const auto files = currentSnapshot();
+        m_seen = QSet<QString>(files.begin(), files.end());
     }
 
     Canvas *canvas() const { return m_canvas; }
@@ -129,7 +139,8 @@ public:
 
     void rememberSaved(const QString &path) {
         const auto absolute = QFileInfo(path).absoluteFilePath();
-        if (!m_seen.contains(absolute)) m_seen.append(absolute);
+        if (QFileInfo(absolute).absolutePath() == m_directory)
+            m_seen.insert(absolute);
     }
 
     void setEditing(bool editing) {
@@ -158,35 +169,11 @@ public:
         update();
     }
 
-    // Starts watching for screenshots saved by the shell after the window opened.
-    void watch(const QString &directory) {
-        m_directory = directory;
-        if (directory.isEmpty())
-            return;
-        m_seen = currentSnapshot();
-    }
-    void adoptPending() {
-        if (m_directory.isEmpty() || m_dragging || QApplication::activeModalWidget())
-            return;
-        const auto files = currentSnapshot();
-        QStringList seen;
-        for (auto it=files.crbegin(); it!=files.crend(); ++it)
-            if (m_seen.contains(*it) || add(*it)) seen.append(*it);
-        m_seen = seen;
-    }
-
 signals:
     void changed();
     void statusChanged();
 
 protected:
-    void timerEvent(QTimerEvent *event) override {
-        if (event->timerId() == m_watchId) {
-            adoptPending();
-            return;
-        }
-        QWidget::timerEvent(event);
-    }
     void resizeEvent(QResizeEvent *event) override {
         QWidget::resizeEvent(event);
         m_prev->setGeometry(1, (height()-52)/2, 36, 52);
@@ -348,6 +335,44 @@ private:
         m_prev->setAvailable(count() > 1);
         m_next->setAvailable(count() > 1);
     }
+    void armDirectory() {
+        // Pictures or Screenshots can be created by the very first capture.
+        QString path = m_directory;
+        while (!QFileInfo(path).isDir()) {
+            const QString parent = QFileInfo(path).absolutePath();
+            if (path == parent) return;
+            path = parent;
+        }
+        const auto watched = m_watcher.directories();
+        if (watched.contains(path)) return;
+        if (m_watcher.addPath(path) && !watched.isEmpty())
+            m_watcher.removePaths(watched);
+    }
+
+    void adoptPending() {
+        if (m_directory.isEmpty()) return;
+        if (m_dragging || QApplication::activeModalWidget()) {
+            // Defer this notification without touching the disk until idle.
+            m_rescan.start(300);
+            return;
+        }
+        armDirectory();
+        const auto files = currentSnapshot();
+        m_seen.intersect(QSet<QString>(files.begin(), files.end()));
+        for (auto it = files.crbegin(); it != files.crend(); ++it) {
+            if (m_seen.contains(*it)) continue;
+            // A directory watch sees creation but not subsequent writes. Arm
+            // the file before reading so even a concurrent final write wins.
+            const auto pending = m_watcher.files();
+            if (!pending.contains(*it) && pending.size() < 32)
+                m_watcher.addPath(*it);
+            add(*it);
+        }
+        // Keep only incomplete files under observation, never closed images.
+        for (const auto &path : m_watcher.files())
+            if (m_seen.contains(path)) m_watcher.removePath(path);
+    }
+
     // Files the shell may have saved after this window opened.
     QStringList currentSnapshot() const {
         QDir dir(m_directory);
@@ -366,11 +391,12 @@ private:
     PageEdge *m_next = nullptr;
     motion::Spring m_slide;
     QTimer m_idle;
-    QStringList m_seen;
+    QSet<QString> m_seen;
+    QFileSystemWatcher m_watcher;
+    QTimer m_rescan;
     QList<Canvas::Document> m_documents;
     QString m_directory;
     int m_index = -1;
     bool m_editing = false, m_reduced = false, m_pointerInside = false, m_dragging = false;
-    int m_watchId = 0;
     QColor m_surface{30, 30, 46}, m_onSurface{205, 214, 244};
 };

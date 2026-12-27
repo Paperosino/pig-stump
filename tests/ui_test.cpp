@@ -155,6 +155,62 @@ private slots:
    window.grab().save(qEnvironmentVariable("HICS_SHOT_DIR")+"/editor.png");
   }
  }
+ void watchNewScreenshots(){
+  QTemporaryDir tmp;
+  QVERIFY(tmp.isValid());
+  const auto dir = tmp.filePath("Pictures/Screenshots");
+  Carousel carousel;
+  carousel.setReducedMotion(true);
+  carousel.resize(500,400);
+  carousel.show();
+  carousel.startWatching(dir);
+  QVERIFY(QDir().mkpath(dir));
+
+  QImage image(120,80,QImage::Format_RGB32);
+  image.fill(Qt::cyan);
+  QByteArray png;
+  QBuffer buffer(&png);
+  QVERIFY(buffer.open(QIODevice::WriteOnly));
+  QVERIFY(image.save(&buffer,"PNG"));
+  const auto first=dir+"/Screenshot-1.png";
+  QFile file(first);
+  QVERIFY(file.open(QIODevice::WriteOnly));
+  QCOMPARE(file.write(png.left(8)),8);
+  QVERIFY(file.flush());
+  QTest::qWait(300);
+  QCOMPARE(carousel.count(),0);
+  QCOMPARE(file.write(png.mid(8)),png.size()-8);
+  file.close();
+  QTRY_COMPARE(carousel.count(),1);
+  QCOMPARE(carousel.canvas()->filePath(),first);
+
+  const auto second=dir+"/Screenshot-2.png";
+  QVERIFY(image.save(second));
+  QVERIFY(carousel.add(second));
+  carousel.removeCurrent();
+  QDialog modal;
+  modal.setModal(true);
+  modal.show();
+  const auto third=dir+"/Screenshot-3.png";
+  QVERIFY(image.save(third));
+  QTest::qWait(300);
+  QCOMPARE(carousel.count(),1);
+  modal.close();
+  QTRY_COMPARE(carousel.count(),2);
+  QCOMPARE(carousel.indexOf(second),-1);
+  QCOMPARE(carousel.canvas()->filePath(),third);
+
+  auto canvas=carousel.canvas();
+  QTest::mousePress(canvas,Qt::LeftButton,{},canvas->rect().center());
+  QVERIFY(canvas->interacting());
+  const auto fourth=dir+"/Screenshot-4.png";
+  QVERIFY(image.save(fourth));
+  QTest::qWait(300);
+  QCOMPARE(carousel.count(),2);
+  QTest::mouseRelease(canvas,Qt::LeftButton,{},canvas->rect().center());
+  QTRY_COMPARE(carousel.count(),3);
+  QCOMPARE(carousel.canvas()->filePath(),fourth);
+ }
  void carouselKeepsOneWindowAndPagesWithKeys(){
   QTemporaryDir tmp;QVERIFY(tmp.isValid());
   QList<QString> paths;
