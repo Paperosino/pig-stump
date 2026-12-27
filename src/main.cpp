@@ -130,6 +130,9 @@ public:
     toolsScroll->setWidget(tools);
     workspace->addWidget(toolsScroll);
     auto capture = iconButton(0xf7d2, "Новый снимок области через HICS (Ctrl+N)");
+    capture->setObjectName("captureArea");
+    capture->setToolTip("Выделить область (Ctrl+N)\n"
+                        "Заморозить экран перед выделением (ПКМ или Ctrl+Shift+N)");
     capture->setFilledAccent(true);
     capture->setVisible(!QStandardPaths::findExecutable("hics").isEmpty());
     auto paste = iconButton(0xe14f, "Вставить снимок из буфера (Ctrl+V)");
@@ -223,8 +226,8 @@ public:
       else if (!carousel->addImage(image))
         status->setText("Не удалось вставить изображение · лимит 512 МиБ");
     });
-    connect(capture, &QPushButton::clicked, this, [this, capture] {
-      if (canvas->interacting())
+    const auto requestCapture = [this, capture](bool freeze) {
+      if (!capture->isVisible() || !capture->isEnabled() || canvas->interacting())
         return;
       auto picker = new QProcess(this);
       auto deadline = new QTimer(picker);
@@ -256,8 +259,13 @@ public:
       capture->setEnabled(false);
       showMinimized();
       deadline->start(8000);
-      picker->start("hics", {"screenshot", "--region"});
-    });
+      picker->start("hics", {"screenshot", freeze ? "--freeze" : "--region"});
+    };
+    connect(capture, &QPushButton::clicked, this,
+            [requestCapture] { requestCapture(false); });
+    capture->setContextMenuPolicy(Qt::CustomContextMenu);
+    connect(capture, &QWidget::customContextMenuRequested, this,
+            [requestCapture] { requestCapture(true); });
     auto group = new QButtonGroup(this);
     group->setExclusive(true);
     auto addTool = [&](ushort glyph, Canvas::Tool tool, const QString &tip) {
@@ -435,7 +443,8 @@ public:
       connect(s, &QShortcut::activated, this, fn);
     };
     shortcut(QKeySequence::Paste, [paste] { paste->click(); });
-    shortcut(QKeySequence::New, [capture] { if (capture->isVisible()) capture->click(); });
+    shortcut(QKeySequence::New, [capture] { capture->click(); });
+    shortcut(QKeySequence("Ctrl+Shift+N"), [requestCapture] { requestCapture(true); });
     shortcut(QKeySequence("H"), [highlight] { highlight->click(); });
     shortcut(QKeySequence("B"), [redact] { redact->click(); });
     shortcut(QKeySequence("N"), [step] { step->click(); });

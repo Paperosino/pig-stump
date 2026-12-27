@@ -20,28 +20,40 @@ private slots:
   QVERIFY(image.save(path));
   QFile command(tmp.filePath("hics"));
   QVERIFY(command.open(QIODevice::WriteOnly));
-  command.write("#!/bin/sh\n[ \"$*\" = 'screenshot --region' ] || exit 1\n");
+  command.write("#!/bin/sh\nprintf '%s' \"$*\" > \"$0.log\"\n");
   command.close();
   QVERIFY(command.setPermissions(QFile::ReadOwner|QFile::ExeOwner));
   const auto env = qgetenv("PATH");
+  const auto restorePath = qScopeGuard([env]{qputenv("PATH",env);});
   qputenv("PATH",tmp.path().toUtf8());
   Window window(QString{});window.show();
-  const bool active = QTest::qWaitForWindowActive(&window,1000);
-  QTest::keyClick(&window,Qt::Key_N,Qt::ControlModifier);
-  qputenv("PATH",env);
-  QVERIFY(active);
-  QTRY_VERIFY(window.findChildren<QProcess*>().isEmpty());
-  QVERIFY(window.isMinimized());
-  QLocalSocket client;
-  client.connectToServer("pig-stump-session");
-  QVERIFY(client.waitForConnected());
-  const auto bytes=path.toUtf8();
-  client.write(bytes.left(5));client.flush();
-  QCoreApplication::processEvents();
-  QCOMPARE(window.findChild<Carousel*>()->count(),0);
-  client.write(bytes.mid(5)+"\n");client.flush();
-  QTRY_COMPARE(window.findChild<Carousel*>()->count(),1);
-  QVERIFY(!window.isMinimized());
+  auto button = window.findChild<QPushButton*>("captureArea");
+  QVERIFY(button);
+  for(int mode=0;mode<3;++mode){
+   QVERIFY(QTest::qWaitForWindowActive(&window,1000));
+   if(mode==2){
+    QContextMenuEvent rightClick(QContextMenuEvent::Mouse,button->rect().center());
+    QApplication::sendEvent(button,&rightClick);
+   } else {
+    QTest::keyClick(&window,Qt::Key_N,mode==0 ? Qt::ControlModifier : Qt::ControlModifier|Qt::ShiftModifier);
+   }
+   QTRY_VERIFY(window.findChildren<QProcess*>().isEmpty());
+   QVERIFY(window.isMinimized());
+   QFile log(tmp.filePath("hics.log"));
+   QVERIFY(log.open(QIODevice::ReadOnly));
+   QCOMPARE(log.readAll(),mode==0 ? QByteArray("screenshot --region") : QByteArray("screenshot --freeze"));
+   QVERIFY(log.remove());
+   QLocalSocket client;
+   client.connectToServer("pig-stump-session");
+   QVERIFY(client.waitForConnected());
+   const auto bytes=path.toUtf8();
+   client.write(bytes.left(5));client.flush();
+   QCoreApplication::processEvents();
+   QCOMPARE(window.findChild<Carousel*>()->count(),mode==0 ? 0 : 1);
+   client.write(bytes.mid(5)+"\n");client.flush();
+   QTRY_VERIFY(!window.isMinimized());
+   QCOMPARE(window.findChild<Carousel*>()->count(),1);
+  }
  }
  void shortToolRailScrollsByDragging(){
   Window window(QString{});window.resize(420,350);window.show();QTest::qWait(250);
