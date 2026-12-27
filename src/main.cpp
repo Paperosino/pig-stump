@@ -16,6 +16,10 @@
 #include <QCommandLineParser>
 #include <QDateTime>
 #include <QDir>
+#include <QDropEvent>
+#include <QImageReader>
+#include <QMimeData>
+#include <QUrl>
 #include <QFile>
 #include <QFileDialog>
 #include <QFileInfo>
@@ -98,6 +102,7 @@ public:
       return button;
     };
     setWindowTitle("Pig Stump");
+    setAcceptDrops(true);
     resize(1120, 760);
     setMinimumSize(420, 350);
     auto root = new QWidget;
@@ -568,6 +573,95 @@ protected:
       }
     }
   }
+  static constexpr int dropLimit = 12;
+  bool loadingDrop = false;
+
+  bool canImport(const QDropEvent *event) const {
+    if (loadingDrop || canvas->interacting() ||
+        QApplication::activeModalWidget() ||
+        !event->possibleActions().testFlag(Qt::CopyAction))
+      return false;
+    const auto urls = event->mimeData()->urls();
+    for (const auto &url : urls.mid(0, dropLimit))
+      if (url.isLocalFile() && url.host().isEmpty())
+        return true;
+    return false;
+  }
+
+  void dragEnterEvent(QDragEnterEvent *event) override {
+    if (canImport(event)) {
+      event->setDropAction(Qt::CopyAction);
+      event->accept();
+    }
+  }
+
+  void dropEvent(QDropEvent *event) override {
+    if (!canImport(event))
+      return;
+    event->setDropAction(Qt::CopyAction);
+    event->accept();
+    const auto urls = event->mimeData()->urls();
+    QStringList batch;
+    qsizetype total = urls.size();
+    for (const auto &url : urls.mid(0, dropLimit)) {
+      if (!url.isLocalFile() || !url.host().isEmpty())
+        continue;
+      const auto path = QDir::cleanPath(url.toLocalFile());
+      if (batch.contains(path))
+        --total;
+      else
+        batch.append(path);
+    }
+    loadingDrop = true;
+    status->setText("Открываем изображения…");
+    using Documents = QList<Canvas::Document>;
+    auto watcher = new QFutureWatcher<Documents>(this);
+    const auto before = canvas->image().cacheKey();
+    connect(watcher, &QFutureWatcher<Documents>::finished, this,
+            [this, watcher, before, total, limited = urls.size() > dropLimit] {
+              auto docs = watcher->future().takeResult();
+              watcher->deleteLater();
+              loadingDrop = false;
+              // Do not steal a newer selection or interrupt an ongoing stroke.
+              const bool activate = !canvas->interacting() &&
+                                    !QApplication::activeModalWidget() &&
+                                    canvas->image().cacheKey() == before;
+              for (qsizetype i = 0; i < docs.size(); ++i)
+                carousel->addDocument(std::move(docs[i]),
+                                      activate && i == docs.size() - 1);
+              if (activate)
+                refresh();
+              if (activate && total > docs.size()) {
+                const auto reason =
+                    limited ? QString("лимит %1 файлов").arg(dropLimit)
+                            : QString("проверьте размер и формат");
+                status->setText(QString("Открыто %1 из %2 · %3")
+                                    .arg(docs.size())
+                                    .arg(total)
+                                    .arg(reason));
+              }
+            });
+    watcher->setFuture(QtConcurrent::run([batch] {
+      Documents docs;
+      qint64 remaining = 256LL * 1024 * 1024;
+      for (const auto &path : batch) {
+        if (!QFileInfo(path).isFile())
+          continue;
+        const auto size = QImageReader(path).size();
+        if (size.isEmpty() ||
+            qint64(size.width()) * size.height() > remaining / 4)
+          continue;
+        Canvas::Document doc;
+        if (!Canvas::read(path, doc, nullptr) ||
+            doc.image.sizeInBytes() > remaining)
+          continue;
+        remaining -= doc.image.sizeInBytes();
+        docs.append(std::move(doc));
+      }
+      return docs;
+    }));
+  }
+
   void closeEvent(QCloseEvent *event) override {
     if (canvas->interacting()) {
       event->ignore();

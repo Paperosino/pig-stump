@@ -307,6 +307,43 @@ private slots:
   image.fill(Qt::white);
   QVERIFY(!recognizeText(image).error.isEmpty());
  }
+ void dropLocalImages(){
+  QTemporaryDir tmp;
+  QVERIFY(tmp.isValid());
+  Window window(QString{});
+  window.show();
+  auto carousel=window.findChild<Carousel*>();
+  const auto first=tmp.filePath("первая картинка.png");
+  const auto second=tmp.filePath("second.png");
+  const auto third=tmp.filePath("third.png");
+  QImage image(60,40,QImage::Format_RGB32);image.fill(Qt::red);
+  for(const auto &file : {first,second,third}) QVERIFY(image.save(file));
+  QVERIFY(carousel->add(first));
+  carousel->canvas()->rotate(90);
+  QVERIFY(carousel->modified(0));
+  QMimeData mime;
+  mime.setUrls({QUrl("https://example.invalid/photo.png")});
+  QDragEnterEvent remote(QPoint(5,5),Qt::CopyAction,&mime,Qt::LeftButton,{});
+  QApplication::sendEvent(&window,&remote);
+  QVERIFY(!remote.isAccepted());
+  mime.setUrls({QUrl::fromLocalFile(first),QUrl::fromLocalFile(second),
+                QUrl::fromLocalFile(second),QUrl::fromLocalFile(tmp.filePath("missing.png")),
+                QUrl::fromLocalFile(third)});
+  QDragEnterEvent enter(QPoint(5,5),Qt::CopyAction,&mime,Qt::LeftButton,{});
+  QApplication::sendEvent(&window,&enter);
+  QVERIFY(enter.isAccepted());
+  QDropEvent drop({5,5},Qt::CopyAction|Qt::MoveAction,&mime,Qt::LeftButton,{});
+  QApplication::sendEvent(&window,&drop);
+  QVERIFY(drop.isAccepted());
+  QCOMPARE(drop.dropAction(),Qt::CopyAction);
+  QTRY_COMPARE(carousel->count(),3);
+  QCOMPARE(carousel->canvas()->filePath(),third);
+  carousel->select(0,false);
+  QVERIFY(carousel->modified(0));
+  QCOMPARE(carousel->canvas()->image().size(),QSize(40,60));
+  carousel->canvas()->undo();
+  QVERIFY(!carousel->modified(0));
+ }
  void themedDialogs(){
   Window window(QString{});
   QFileDialog files(&window);

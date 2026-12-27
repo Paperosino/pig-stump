@@ -26,7 +26,11 @@ bool Canvas::load(const QString &path, QString *error) {
 bool Canvas::read(const QString &path, Document &next, QString *error) {
   QImageReader reader(path);
   reader.setAutoTransform(true);
-  reader.setAllocationLimit(512);
+  static const bool configured = [] {
+    QImageReader::setAllocationLimit(512);
+    return true;
+  }();
+  Q_UNUSED(configured);
   QImage image =
       reader.read().convertToFormat(QImage::Format_ARGB32_Premultiplied);
   if (image.isNull()) {

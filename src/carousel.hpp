@@ -101,9 +101,28 @@ public:
         }
         Canvas::Document doc;
         if (!Canvas::read(QFileInfo(path).absoluteFilePath(), doc, error)) return false;
-        m_documents.append(std::move(doc));
-        select(count()-1, false);
+        addDocument(std::move(doc), true);
         return true;
+    }
+
+    // A watcher or IPC launch may have opened this path during decoding.
+    // Always retain its existing pixels and history in that case.
+    void addDocument(Canvas::Document doc, bool activate) {
+        const int existing = indexOf(doc.path);
+        if (existing >= 0) {
+            if (activate) select(existing, false);
+            return;
+        }
+        // Closing this entry must not make a queued scan reopen it.
+        rememberSaved(doc.path);
+        m_documents.append(std::move(doc));
+        if (activate || m_index < 0) {
+            select(count()-1, false);
+        } else {
+            layoutEntry();
+            updateEdgeState();
+            emit changed();
+        }
     }
 
     bool addImage(const QImage &image) {
