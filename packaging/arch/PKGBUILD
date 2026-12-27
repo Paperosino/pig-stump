@@ -1,6 +1,6 @@
 # Run makepkg -si in packaging/arch.
 pkgname=pig-stump
-pkgver=0.4.0
+pkgver=0.5.0
 pkgrel=1
 pkgdesc='Screenshot editor with offline English and Russian OCR'
 arch=(x86_64)
