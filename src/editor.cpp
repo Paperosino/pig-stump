@@ -295,10 +295,40 @@ void Canvas::paintMark(QPainter &p, const QPointF &end) {
     break;
   }
 }
+// Use the same image-space geometry for the drag preview and final mark.
+static QPointF constrainedEnd(Canvas::Tool tool, Qt::KeyboardModifiers modifiers,
+                              QPointF start, QPointF end, QSize size) {
+  if (!(modifiers & Qt::ShiftModifier))
+    return end;
+
+  const QPointF d = end - start;
+  const double x = std::abs(d.x()), y = std::abs(d.y());
+  double side;
+  if (tool == Canvas::Tool::Line || tool == Canvas::Tool::Arrow) {
+    // At 22.5 degrees the nearest direction changes from axial to diagonal.
+    constexpr double threshold = 0.414213562373095;
+    if (y <= x * threshold)
+      return {end.x(), start.y()};
+    if (x <= y * threshold)
+      return {start.x(), end.y()};
+    side = (x + y) / 2;
+  } else if (tool == Canvas::Tool::Rectangle || tool == Canvas::Tool::Ellipse) {
+    side = std::max(x, y);
+  } else {
+    return end;
+  }
+
+  // Shorten both axes together at the image boundary.
+  side = std::min({side, d.x() < 0 ? start.x() : size.width() - 1 - start.x(),
+                   d.y() < 0 ? start.y() : size.height() - 1 - start.y()});
+  return start + QPointF(std::copysign(side, d.x()), std::copysign(side, d.y()));
+}
+
 void Canvas::mouseMoveEvent(QMouseEvent *e) {
   if (!m_dragging)
     return;
-  const auto pt = mapPoint(e->position());
+  const auto pt = constrainedEnd(m_tool, e->modifiers(), m_start,
+                                 mapPoint(e->position()), m_doc.image.size());
   if (m_tool == Tool::Pen)
     drawMark(m_doc.image, pt);
   m_last = pt;
@@ -307,7 +337,8 @@ void Canvas::mouseMoveEvent(QMouseEvent *e) {
 void Canvas::mouseReleaseEvent(QMouseEvent *e) {
   if (e->button() != Qt::LeftButton || !m_dragging)
     return;
-  const auto pt = mapPoint(e->position());
+  const auto pt = constrainedEnd(m_tool, e->modifiers(), m_start,
+                                 mapPoint(e->position()), m_doc.image.size());
   if (m_tool == Tool::Crop) {
     const auto crop = QRectF(m_start, pt)
                           .normalized()

@@ -7,6 +7,31 @@
 class EditorTest : public QObject {
  Q_OBJECT
 private slots:
+ void shiftConstrainsDrawing() {
+  Canvas c;
+  c.resize(124,124);
+  Canvas::Document doc;
+  doc.image=QImage(100,100,QImage::Format_ARGB32_Premultiplied);
+  doc.image.fill(Qt::white);
+  auto draw=[&](Canvas::Tool tool,QPoint from,QPoint to,Qt::KeyboardModifiers modifiers){
+   c.restore(doc);
+   c.setTool(tool);
+   QTest::mousePress(&c,Qt::LeftButton,{},from+QPoint(12,12));
+   QTest::mouseRelease(&c,Qt::LeftButton,modifiers,to+QPoint(12,12));
+   return c.image();
+  };
+  auto check=[&](Canvas::Tool tool,QPoint from,QPoint to,QPoint expected){
+   const QImage snapped=draw(tool,from,to,Qt::ShiftModifier);
+   QCOMPARE(snapped,draw(tool,from,expected,Qt::NoModifier));
+   QVERIFY(snapped!=draw(tool,from,to,Qt::NoModifier));
+  };
+  check(Canvas::Tool::Line,{10,10},{70,20},{70,10});
+  check(Canvas::Tool::Line,{80,80},{72,10},{80,10});
+  check(Canvas::Tool::Arrow,{10,80},{70,40},{60,30});
+  check(Canvas::Tool::Rectangle,{80,80},{30,50},{30,30});
+  check(Canvas::Tool::Ellipse,{10,60},{70,85},{49,99});
+ }
+
  void stepAndRedaction() {
   QTemporaryDir tmp;
   Canvas c;
