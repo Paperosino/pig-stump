@@ -112,10 +112,12 @@ QPointF Canvas::mapPoint(const QPointF &p) const {
   const QRectF r = imageRect();
   if (r.isEmpty())
     return {};
+  const bool area = m_tool == Tool::Crop || m_tool == Tool::Redact ||
+                    m_tool == Tool::Highlight;
   return {std::clamp((p.x() - r.x()) * m_doc.image.width() / r.width(), 0.0,
-                     double(m_doc.image.width() - (m_tool != Tool::Crop))),
+                     double(m_doc.image.width() - !area)),
           std::clamp((p.y() - r.y()) * m_doc.image.height() / r.height(), 0.0,
-                     double(m_doc.image.height() - (m_tool != Tool::Crop)))};
+                     double(m_doc.image.height() - !area))};
 }
 void Canvas::paintEvent(QPaintEvent *) {
   QPainter p(this);
@@ -176,13 +178,13 @@ void Canvas::paintEvent(QPaintEvent *) {
   }
 }
 void Canvas::pushUndo(const QImage &before) {
-  m_doc.undo.append(before);
+  m_doc.undo.append({before, m_doc.step});
   qint64 bytes = 0;
   for (const auto &item : std::as_const(m_doc.undo))
-    bytes += item.sizeInBytes();
+    bytes += item.image.sizeInBytes();
   while (m_doc.undo.size() > 1 &&
          (m_doc.undo.size() > 20 || bytes > 128 * 1024 * 1024)) {
-    bytes -= m_doc.undo.first().sizeInBytes();
+    bytes -= m_doc.undo.first().image.sizeInBytes();
     m_doc.undo.removeFirst();
   }
   m_doc.redo.clear();
@@ -190,16 +192,20 @@ void Canvas::pushUndo(const QImage &before) {
 void Canvas::undo() {
   if (m_dragging || m_doc.undo.isEmpty())
     return;
-  m_doc.redo.append(m_doc.image);
-  m_doc.image = m_doc.undo.takeLast();
+  m_doc.redo.append({m_doc.image, m_doc.step});
+  auto previous = m_doc.undo.takeLast();
+  m_doc.image = std::move(previous.image);
+  m_doc.step = previous.step;
   update();
   emit statusChanged();
 }
 void Canvas::redo() {
   if (m_dragging || m_doc.redo.isEmpty())
     return;
-  m_doc.undo.append(m_doc.image);
-  m_doc.image = m_doc.redo.takeLast();
+  m_doc.undo.append({m_doc.image, m_doc.step});
+  auto previous = m_doc.redo.takeLast();
+  m_doc.image = std::move(previous.image);
+  m_doc.step = previous.step;
   update();
   emit statusChanged();
 }
@@ -235,6 +241,33 @@ void Canvas::paintMark(QPainter &p, const QPointF &end) {
   case Tool::Pen:
     p.drawLine(m_last, end);
     break;
+  case Tool::Redact:
+    p.setRenderHint(QPainter::Antialiasing, false);
+    p.fillRect(r.toAlignedRect(), Qt::black);
+    break;
+  case Tool::Highlight: {
+    auto ink = m_color;
+    ink.setAlpha(96);
+    p.fillRect(r, ink);
+    break;
+  }
+  case Tool::Step: {
+    auto ink = m_color;
+    ink.setAlpha(255);
+    const int radius = 12 + m_width;
+    const QRectF badge(end.x()-radius, end.y()-radius, 2*radius, 2*radius);
+    p.setBrush(ink);
+    p.setPen(QPen(Qt::white, 2));
+    p.drawEllipse(badge);
+    auto font = p.font();
+    font.setBold(true);
+    const auto number = QString::number(m_doc.step);
+    font.setPixelSize(qMin(radius, 2*radius/number.size()+3));
+    p.setFont(font);
+    p.setPen(qGray(ink.rgb()) > 140 ? Qt::black : Qt::white);
+    p.drawText(badge, Qt::AlignCenter, number);
+    break;
+  }
   case Tool::Line:
     p.drawLine(m_start, end);
     break;
@@ -287,10 +320,15 @@ void Canvas::mouseReleaseEvent(QMouseEvent *e) {
         m_doc.image = std::move(next);
       }
     }
+  } else if ((m_tool == Tool::Redact || m_tool == Tool::Highlight) &&
+             (pt.x() == m_start.x() || pt.y() == m_start.y())) {
+    // An empty selection must not invalidate redo.
   } else {
     pushUndo(m_tool == Tool::Pen ? m_beforeStroke : m_doc.image);
     m_beforeStroke = {};
     drawMark(m_doc.image, pt);
+    if (m_tool == Tool::Step)
+      ++m_doc.step;
   }
   m_dragging = false;
   update();

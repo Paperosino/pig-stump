@@ -7,6 +7,39 @@
 class EditorTest : public QObject {
  Q_OBJECT
 private slots:
+ void stepAndRedaction() {
+  QTemporaryDir tmp;
+  Canvas c;
+  c.resize(224,224);
+  QImage image(100,100,QImage::Format_ARGB32);
+  image.fill(Qt::white);
+  QVERIFY(image.save(tmp.filePath("original.png")));
+  QVERIFY(c.load(tmp.filePath("original.png")));
+  c.setTool(Canvas::Tool::Step);
+  QTest::mouseClick(&c,Qt::LeftButton,{},QPoint(100,100));
+  QCOMPARE(c.document().step,2);
+  QVERIFY(c.image().pixelColor(41,41)!=QColor(Qt::white));
+  c.undo();
+  QCOMPARE(c.document().step,1);
+  c.redo();
+  QCOMPARE(c.document().step,2);
+  c.setTool(Canvas::Tool::Highlight);
+  QTest::mousePress(&c,Qt::LeftButton,{},QPoint(20,20));
+  QTest::mouseRelease(&c,Qt::LeftButton,{},QPoint(60,60));
+  QVERIFY(c.image().pixelColor(12,12).green()>100);
+  QVERIFY(c.image().pixelColor(12,12).green()<255);
+  c.setTool(Canvas::Tool::Redact);
+  c.setColor(Qt::transparent);
+  QTest::mousePress(&c,Qt::LeftButton,{},QPoint(115,115));
+  QTest::mouseRelease(&c,Qt::LeftButton,{},QPoint(220,220));
+  QVERIFY(c.save(tmp.filePath("shared.png")));
+  QImage saved(tmp.filePath("shared.png"));
+  QCOMPARE(saved.pixelColor(99,99),QColor(Qt::black));
+  QCOMPARE(saved.pixelColor(60,60),QColor(Qt::black));
+  c.undo();
+  QCOMPARE(c.image().pixelColor(99,99),QColor(Qt::white));
+ }
+
  void drawUndoRedoAndSave(){
   QTemporaryDir tmp;QImage image(100,100,QImage::Format_ARGB32);image.fill(Qt::white);const auto original=tmp.filePath("source.png");QVERIFY(image.save(original));
   Canvas canvas;canvas.resize(224,224);canvas.show();QString error;QVERIFY2(canvas.load(original,&error),qPrintable(error));canvas.setColor(Qt::red);canvas.setWidth(8);
