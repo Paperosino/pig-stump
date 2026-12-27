@@ -48,45 +48,6 @@
 #include <QVariantAnimation>
 #include <QtConcurrentRun>
 
-class ExpressiveScrollBar : public QScrollBar {
-public:
-  explicit ExpressiveScrollBar(QWidget *parent = nullptr)
-      : QScrollBar(Qt::Horizontal, parent) {
-    setFixedHeight(18);
-    setAccessibleName("Прокрутка инструментов");
-    connect(this, &QScrollBar::valueChanged, this,
-            QOverload<>::of(&ExpressiveScrollBar::update));
-    connect(this, &QScrollBar::rangeChanged, this, [this] { update(); });
-  }
-  void setColors(const QColor &track, const QColor &thumb) {
-    m_track = track;
-    m_thumb = thumb;
-    update();
-  }
-
-protected:
-  void paintEvent(QPaintEvent *) override {
-    QPainter p(this);
-    p.setRenderHint(QPainter::Antialiasing);
-    QRectF track(3, (height() - 10) / 2.0, width() - 6, 10);
-    p.setPen(Qt::NoPen);
-    p.setBrush(m_track);
-    p.drawRoundedRect(track, 5, 5);
-    const qreal range = maximum() - minimum(), page = qMax(1, pageStep());
-    const qreal length =
-        qBound(qreal(32), track.width() * page / (range + page), track.width());
-    const qreal progress = range > 0 ? (value() - minimum()) / range : 0;
-    QRectF thumb(track.left() + (track.width() - length) * progress,
-                 (height() - m_thickness) / 2.0, length, m_thickness);
-    p.setBrush(m_thumb);
-    p.drawRoundedRect(thumb, m_thickness / 2, m_thickness / 2);
-  }
-
-private:
-  QColor m_track, m_thumb;
-  static constexpr qreal m_thickness = 7;
-};
-
 class DialogStyle final : public QProxyStyle {
 public:
   int styleHint(StyleHint hint, const QStyleOption *opt, const QWidget *widget,
@@ -144,26 +105,35 @@ public:
     layout->setSpacing(4);
     setCentralWidget(root);
     auto bar = new QHBoxLayout;
-    bar->setSpacing(10);
+    bar->setSpacing(4);
+    header = bar;
     layout->addLayout(bar);
+    paletteRow = new QHBoxLayout;
+    layout->addLayout(paletteRow);
+    auto workspace = new QHBoxLayout;
+    workspace->setSpacing(8);
+    layout->addLayout(workspace, 1);
     toolsScroll = new QScrollArea;
-    scrollbar = new ExpressiveScrollBar(toolsScroll);
-    toolsScroll->setHorizontalScrollBar(scrollbar);
+    toolsScroll->setAccessibleName("Инструменты");
     toolsScroll->setWidgetResizable(true);
     toolsScroll->setFrameShape(QFrame::NoFrame);
-    toolsScroll->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-    toolsScroll->setFixedHeight(48);
-    connect(scrollbar, &QScrollBar::rangeChanged, this,
-            [this](int min, int max) {
-              toolsScroll->setFixedHeight(max > min ? 66 : 48);
-            });
+    toolsScroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    toolsScroll->setFixedWidth(116);
     auto tools = new QWidget;
     tools->setObjectName("tools");
-    auto row = new QHBoxLayout(tools);
-    row->setContentsMargins(0, 0, 0, 0);
-    row->setSpacing(2);
+    auto rail = new QVBoxLayout(tools);
+    rail->setContentsMargins(5, 6, 5, 6);
+    rail->setSpacing(8);
+    auto grid = new QGridLayout;
+    grid->setSpacing(2);
+    rail->addLayout(grid);
     toolsScroll->setWidget(tools);
-    bar->addWidget(toolsScroll, 1);
+    workspace->addWidget(toolsScroll);
+    auto capture = iconButton(0xf7d2, "Новый снимок области через HICS (Ctrl+N)");
+    capture->setFilledAccent(true);
+    capture->setVisible(!QStandardPaths::findExecutable("hics").isEmpty());
+    auto paste = iconButton(0xe14f, "Вставить снимок из буфера (Ctrl+V)");
+    bar->addWidget(capture);
     auto open = iconButton(0xe2c8, "Открыть изображение");
     ocr = iconButton(0xf1c6, "Скопировать текст со снимка");
     ocr->setToolTip("Скопировать текст со снимка (Ctrl+Shift+T)");
@@ -203,25 +173,91 @@ public:
     closeImage->setToolTip("Закрыть снимок (Ctrl+W)");
     auto actions = new QHBoxLayout;
     actions->setSpacing(2);
-    for (auto b : {open, ocr, copy, save, closeImage})
+    bar->addWidget(open);
+    bar->addWidget(paste);
+    auto hint = new QLabel("Откройте снимок или нажмите Ctrl+V");
+    hintLabel = hint;
+    hint->setWordWrap(true);
+    hint->setMaximumHeight(44);
+    hint->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+    hint->setAlignment(Qt::AlignCenter);
+    bar->addStretch();
+    bar->addStretch();
+    for (auto b : {ocr, copy, save, closeImage})
       actions->addWidget(b);
     actions->setContentsMargins(0, 2, 0, 0);
     bar->addLayout(actions);
     bar->setAlignment(actions, Qt::AlignTop);
     carousel = new Carousel;
-    layout->addWidget(carousel, 1);
+    workspace->addWidget(carousel, 1);
     canvas = carousel->canvas();
     auto footer = new QHBoxLayout;
+    paletteBar = new QWidget;
+    paletteBar->setObjectName("paintOptions");
+    auto options = new QHBoxLayout(paletteBar);
+    options->setContentsMargins(0,0,0,0);
+    options->setSpacing(4);
+    auto colors = new QGridLayout;
+    colors->setSpacing(1);
+    options->addLayout(colors);
+    paletteRow->addWidget(paletteBar,0,Qt::AlignCenter);
+    tools->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Maximum);
+    toolsScroll->setAlignment(Qt::AlignTop);
     status = new QLabel;
     status->setTextFormat(Qt::PlainText);
     status->setObjectName("subtitle");
     status->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
     footer->addWidget(status, 1);
+    footer->addWidget(hint,2);
     auto dimensions = new QLabel;
     dimensions->setObjectName("subtitle");
     info = dimensions;
     footer->addWidget(info);
     layout->addLayout(footer);
+    connect(paste, &QPushButton::clicked, this, [this] {
+      if (canvas->interacting())
+        return;
+      const auto image = QApplication::clipboard()->image();
+      if (image.isNull())
+        status->setText("В буфере обмена нет изображения");
+      else if (!carousel->addImage(image))
+        status->setText("Не удалось вставить изображение · лимит 512 МиБ");
+    });
+    connect(capture, &QPushButton::clicked, this, [this, capture] {
+      if (canvas->interacting())
+        return;
+      auto picker = new QProcess(this);
+      auto deadline = new QTimer(picker);
+      deadline->setSingleShot(true);
+      connect(deadline, &QTimer::timeout, picker, &QProcess::kill);
+      auto failed = [this, capture, deadline, picker] {
+        picker->deleteLater();
+        deadline->stop();
+        capture->setEnabled(true);
+        setWindowState(windowState() & ~Qt::WindowMinimized);
+        status->setText("Не удалось открыть выделение области. Проверьте, "
+                        "запущена ли HICS.");
+      };
+      connect(picker, &QProcess::errorOccurred, this,
+              [failed](QProcess::ProcessError e) {
+                if (e == QProcess::FailedToStart)
+                  failed();
+              });
+      connect(picker, &QProcess::finished, this,
+              [failed, capture, deadline, picker](int code,
+                                                  QProcess::ExitStatus exit) {
+                deadline->stop();
+                capture->setEnabled(true);
+                if (code || exit != QProcess::NormalExit)
+                  failed();
+                else
+                  picker->deleteLater();
+              });
+      capture->setEnabled(false);
+      showMinimized();
+      deadline->start(8000);
+      picker->start("hics", {"screenshot", "--region"});
+    });
     auto group = new QButtonGroup(this);
     group->setExclusive(true);
     auto addTool = [&](ushort glyph, Canvas::Tool tool, const QString &tip) {
@@ -229,7 +265,8 @@ public:
       button->setCheckable(true);
       button->setFilledAccent(true);
       group->addButton(button);
-      row->addWidget(button);
+      const int slot = grid->count();
+      grid->addWidget(button, slot / 2, slot % 2);
       connect(button, &QPushButton::clicked, this, [this, tool] {
         canvas->setTool(tool);
         canvas->setFocus();
@@ -245,22 +282,47 @@ public:
     addTool(0xeb54, Canvas::Tool::Rectangle, "Прямоугольник");
     addTool(0xef4a, Canvas::Tool::Ellipse, "Овал");
     addTool(0xe3b8, Canvas::Tool::Picker, "Взять цвет из снимка");
+    auto highlight = addTool(0xe6d1, Canvas::Tool::Highlight, "Маркер (H)");
+    auto redact =
+        addTool(0xe8f5, Canvas::Tool::Redact, "Закрыть данные чёрным (B)");
+    auto step = addTool(0xe400, Canvas::Tool::Step, "Пронумеровать шаги (N)");
     auto crop = addTool(0xe3be, Canvas::Tool::Crop, "Кадрировать");
     crop->setToolTip("Кадрировать (C) · выделите область мышью");
-    row->addSpacing(8);
+
+    auto updateHint = [=, this] {
+      paletteBar->setVisible(!canvas->image().isNull());
+      paletteBar->setEnabled(!redact->isChecked() && !crop->isChecked());
+      if (canvas->image().isNull())
+        hint->setText("Откройте снимок или нажмите Ctrl+V");
+      else if (step->isChecked())
+        hint->setText(QString("Шаг %1 · щёлкните на снимке")
+                          .arg(canvas->document().step));
+      else if (redact->isChecked())
+        hint->setText("Выделите область для чёрной заливки");
+      else if (highlight->isChecked())
+        hint->setText("Маркер · выделите область цветом");
+      else if (auto active = group->checkedButton())
+        hint->setText(active->accessibleName());
+      hint->setToolTip(hint->text());
+    };
+    updateHint();
+    connect(group, &QButtonGroup::buttonClicked, this, updateHint);
+    connect(canvas, &Canvas::statusChanged, this, updateHint);
+    auto transforms = new QGridLayout;
+    transforms->setSpacing(2);
+    rail->insertLayout(1, transforms);
     auto left = iconButton(0xe419, "Повернуть влево");
     auto right = iconButton(0xe41a, "Повернуть вправо");
-    row->addWidget(left);
-    row->addWidget(right);
+    transforms->addWidget(left, 0, 0);
+    transforms->addWidget(right, 0, 1);
     connect(left, &QPushButton::clicked, this, [this] { canvas->rotate(-90); });
     connect(right, &QPushButton::clicked, this, [this] { canvas->rotate(90); });
     undoButton = iconButton(0xe166, "Отменить");
     redoButton = iconButton(0xe15a, "Повторить");
-    row->addWidget(undoButton);
-    row->addWidget(redoButton);
+    transforms->addWidget(undoButton, 1, 0);
+    transforms->addWidget(redoButton, 1, 1);
     connect(undoButton, &QPushButton::clicked, canvas, &Canvas::undo);
     connect(redoButton, &QPushButton::clicked, canvas, &Canvas::redo);
-    row->addSpacing(8);
     for (const char *color : {"#ff5454", "#ffb86c", "#f1fa8c", "#50fa7b",
                               "#8be9fd", "#bd93f9", "#ffffff", "#202020"}) {
       auto swatch = new ExpressiveButton;
@@ -268,27 +330,33 @@ public:
       swatch->setSwatch(QColor(color));
       swatch->setToolTip(QString::fromLatin1(color));
       swatch->setAccessibleName(QString("Цвет %1").arg(color));
-      row->addWidget(swatch);
+      const int index = swatches.size();
+      colors->addWidget(swatch, 0, index, Qt::AlignCenter);
       swatches.append(swatch);
       connect(swatch, &QPushButton::clicked, this,
               [this, color] { selectColor(QColor(color)); });
     }
     selectColor(currentColor);
     auto custom = iconButton(0xe40a, "Выбрать цвет…");
-    row->addWidget(custom);
-    auto sizeLabel = new QLabel(QString(QChar(0xe91a)));
-    sizeLabel->setFont(iconFont);
-    sizeLabel->setAccessibleName("Толщина линии");
-    sizeLabel->setToolTip("Толщина линии");
-    row->addWidget(sizeLabel);
+    custom->setFixedSize(30,32);
+    colors->addWidget(custom, 0, swatches.size(), Qt::AlignCenter);
     auto width = new QSlider(Qt::Horizontal);
     width->setRange(1, 32);
     width->setValue(4);
     width->setAccessibleName("Толщина линии");
     width->setToolTip("Толщина линии");
-    width->setFixedWidth(85);
-    row->addWidget(width);
-    row->addStretch();
+    width->setMinimumWidth(44);
+    width->setMaximumWidth(105);
+    width->setSizePolicy(QSizePolicy::Preferred,QSizePolicy::Fixed);
+    options->addWidget(width);
+    auto pixels = new QLabel("4 px");
+    pixels->setMinimumWidth(pixels->fontMetrics().horizontalAdvance("32 px"));
+    pixels->setAlignment(Qt::AlignCenter);
+    options->addWidget(pixels);
+    connect(width, &QSlider::valueChanged, pixels, [pixels](int value) {
+      pixels->setText(QString("%1 px").arg(value));
+    });
+
     connect(width, &QSlider::valueChanged, canvas, &Canvas::setWidth);
     connect(custom, &QPushButton::clicked, this, [this] {
       auto color = QColorDialog::getColor(currentColor, this, "Цвет линии",
@@ -366,6 +434,11 @@ public:
       auto s = new QShortcut(key, this);
       connect(s, &QShortcut::activated, this, fn);
     };
+    shortcut(QKeySequence::Paste, [paste] { paste->click(); });
+    shortcut(QKeySequence::New, [capture] { if (capture->isVisible()) capture->click(); });
+    shortcut(QKeySequence("H"), [highlight] { highlight->click(); });
+    shortcut(QKeySequence("B"), [redact] { redact->click(); });
+    shortcut(QKeySequence("N"), [step] { step->click(); });
     shortcut(QKeySequence::Undo, [this] { canvas->undo(); });
     shortcut(QKeySequence::Redo, [this] { canvas->redo(); });
     shortcut(QKeySequence("Ctrl+Shift+T"), [this] { ocr->click(); });
@@ -455,6 +528,21 @@ public:
   }
 
 protected:
+  void resizeEvent(QResizeEvent *event) override {
+    QMainWindow::resizeEvent(event);
+
+    hintLabel->setVisible(width() >= 625);
+    const bool wide = width() >= 820;
+    if (wide != (header->indexOf(paletteBar) >= 0)) {
+      if (wide) {
+        paletteRow->removeWidget(paletteBar);
+        header->insertWidget(4, paletteBar);
+      } else {
+        header->removeWidget(paletteBar);
+        paletteRow->addWidget(paletteBar,0,Qt::AlignCenter);
+      }
+    }
+  }
   void closeEvent(QCloseEvent *event) override {
     if (canvas->interacting()) {
       event->ignore();
@@ -501,7 +589,7 @@ private:
     QMessageBox prompt(
         QMessageBox::NoIcon, "Несохранённые изменения",
         QString("Сохранить изменения в снимке «%1»?")
-            .arg(QFileInfo(canvas->filePath()).fileName()),
+            .arg(canvas->filePath().isEmpty() ? QString("Из буфера") : QFileInfo(canvas->filePath()).fileName()),
         QMessageBox::Save | QMessageBox::Discard | QMessageBox::Cancel, this);
     prompt.setTextFormat(Qt::PlainText);
     prompt.setDefaultButton(QMessageBox::Save);
@@ -588,10 +676,11 @@ private:
     for (auto b : {copy, save, closeImage})
       b->setEnabled(has);
     ocr->setEnabled(has && !recognizing);
+    toolsScroll->setVisible(has);
     toolsScroll->widget()->setEnabled(has);
     undoButton->setEnabled(!doc.undo.isEmpty());
     redoButton->setEnabled(!doc.redo.isEmpty());
-    status->setText(has ? QFileInfo(doc.path).fileName() +
+    status->setText(has ? (doc.path.isEmpty() ? QString("Из буфера") : QFileInfo(doc.path).fileName()) +
                               (doc.modified() ? " · изменено" : "")
                         : "Откройте изображение");
     info->setText(
@@ -602,6 +691,9 @@ private:
   bool recognizing = false;
   ExpressiveButton *ocr, *copy, *save, *closeImage, *undoButton, *redoButton;
   QColor currentColor{"#ff5454"};
+  QHBoxLayout *header, *paletteRow;
+  QLabel *hintLabel;
+  QWidget *paletteBar;
   QScrollArea *toolsScroll;
   QLabel *info;
   QPointer<QProcess> publisher;
@@ -689,22 +781,16 @@ private:
         )"
             "QMainWindow{background:%1;color:%3;font-size:13px;} "
             "QWidget{color:%3;font-size:13px;} QWidget#root{background:%1;} "
-            "QLabel#subtitle{color:%4;} QWidget#tools{background:%1;} "
+            "QLabel#subtitle{color:%4;} QWidget#tools{background:%2;border-radius:20px;} "
             "ExpressiveButton{border:none;background:transparent;} "
             "QWidget#canvas{background:%2;border-radius:16px;} "
             "QScrollArea{background:%1;} "
-            "QWidget#root "
-            "QScrollBar:horizontal{height:18px;background:transparent;margin:"
-            "3px;} "
-            "QWidget#root "
-            "QScrollBar::handle:horizontal{background:transparent;min-width:"
-            "32px;} "
-            "QScrollBar::add-line:horizontal,QScrollBar::sub-line:horizontal{"
-            "width:0px;} "
-            "QScrollBar::add-page:horizontal,QScrollBar::sub-page:horizontal{"
-            "background:transparent;} "
+            "QWidget#root QScrollBar:vertical{width:12px;background:transparent;margin:2px;}"
+            "QWidget#root QScrollBar::handle:vertical{background:%5;border-radius:4px;min-height:32px;}"
+            "QWidget#root QScrollBar::add-line:vertical,QWidget#root QScrollBar::sub-line:vertical{height:0;}"
+            "QWidget#root QScrollBar::add-page:vertical,QWidget#root QScrollBar::sub-page:vertical{background:transparent;}"
             "QSlider::groove:horizontal{height:5px;border-radius:2px;"
-            "background:%2;} QSlider::handle:horizontal{border:1px solid "
+            "background:%4;} QSlider::handle:horizontal{border:1px solid "
             "%6;width:15px;margin:-5px 0;background:%5;border-radius:7px;}")
             .arg(bg, panel, text, muted, accent, onaccent));
     carousel->setPalette(theme);
@@ -712,7 +798,7 @@ private:
     pal.setColor(QPalette::Window, QColor(panel));
     canvas->setPalette(pal);
     canvas->update();
-    scrollbar->setColors(QColor(panel).lighter(130), QColor(accent));
+
     carousel->setColors(QColor(panel), QColor(text));
     carousel->setReducedMotion(appearance.value("reducedMotion").toBool());
     for (auto button : findChildren<ExpressiveButton *>()) {
@@ -729,7 +815,7 @@ private:
   }
   Carousel *carousel = nullptr;
   Canvas *canvas = nullptr;
-  ExpressiveScrollBar *scrollbar = nullptr;
+
   QLabel *status = nullptr;
   QFileSystemWatcher *watcher = nullptr;
   QLocalServer *server = nullptr;

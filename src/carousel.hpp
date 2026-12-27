@@ -96,6 +96,22 @@ public:
         return true;
     }
 
+    bool addImage(const QImage &image) {
+        // Match Canvas::read's allocation limit, including expansion to 32 bpp.
+        constexpr qint64 limit = 512LL * 1024 * 1024;
+        if (m_dragging || image.isNull() || image.sizeInBytes() > limit ||
+            qint64(image.width()) * image.height() > limit / 4)
+            return false;
+        Canvas::Document doc;
+        doc.image = image.convertToFormat(QImage::Format_ARGB32_Premultiplied);
+        if (doc.image.isNull()) return false;
+        doc.image.setDevicePixelRatio(1);
+        // Keep path empty and savedKey zero until the first successful Save As.
+        m_documents.append(std::move(doc));
+        select(count()-1, false);
+        return true;
+    }
+
     void removeCurrent() {
         if (m_index < 0 || m_dragging) return;
         const int previous = m_index;

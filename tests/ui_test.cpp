@@ -12,15 +12,87 @@ private slots:
   {Window window(QString{});QVERIFY(window.styleSheet().contains("#ffff00"));QVERIFY(window.centralWidget()->graphicsEffect()==nullptr);}
   if(previous.isNull())qunsetenv("XDG_CONFIG_HOME");else qputenv("XDG_CONFIG_HOME",previous);
  }
- void narrowToolbarScrollsByDragging(){
-  Window window(QString{});window.resize(500,500);window.show();QTest::qWait(250);
+ void captureReturnsToSameWindow(){
+  QTemporaryDir tmp;
+  QVERIFY(tmp.isValid());
+  const auto path = tmp.filePath("снимок 1.png");
+  QImage image(120,80,QImage::Format_RGB32); image.fill(Qt::red);
+  QVERIFY(image.save(path));
+  QFile command(tmp.filePath("hics"));
+  QVERIFY(command.open(QIODevice::WriteOnly));
+  command.write("#!/bin/sh\n[ \"$*\" = 'screenshot --region' ] || exit 1\n");
+  command.close();
+  QVERIFY(command.setPermissions(QFile::ReadOwner|QFile::ExeOwner));
+  const auto env = qgetenv("PATH");
+  qputenv("PATH",tmp.path().toUtf8());
+  Window window(QString{});window.show();
+  const bool active = QTest::qWaitForWindowActive(&window,1000);
+  QTest::keyClick(&window,Qt::Key_N,Qt::ControlModifier);
+  qputenv("PATH",env);
+  QVERIFY(active);
+  QTRY_VERIFY(window.findChildren<QProcess*>().isEmpty());
+  QVERIFY(window.isMinimized());
+  QLocalSocket client;
+  client.connectToServer("pig-stump-session");
+  QVERIFY(client.waitForConnected());
+  const auto bytes=path.toUtf8();
+  client.write(bytes.left(5));client.flush();
+  QCoreApplication::processEvents();
+  QCOMPARE(window.findChild<Carousel*>()->count(),0);
+  client.write(bytes.mid(5)+"\n");client.flush();
+  QTRY_COMPARE(window.findChild<Carousel*>()->count(),1);
+  QVERIFY(!window.isMinimized());
+ }
+ void shortToolRailScrollsByDragging(){
+  Window window(QString{});window.resize(420,350);window.show();QTest::qWait(250);
+  QImage pasted(100,100,QImage::Format_RGB32);pasted.fill(Qt::blue);
+  QApplication::clipboard()->setImage(pasted);
+  QTest::keyClick(&window,Qt::Key_V,Qt::ControlModifier);
+  QTRY_COMPARE(window.findChild<Carousel*>()->count(),1);
   auto area=window.findChild<QScrollArea*>();QVERIFY(area);
-  auto bar=area->horizontalScrollBar();QVERIFY(bar);QVERIFY(bar->isVisible());QVERIFY(bar->maximum()>0);
-  const qreal track=bar->width()-6;const qreal length=qBound(qreal(32),track*bar->pageStep()/qreal(bar->maximum()-bar->minimum()+bar->pageStep()),track);
-  QTest::mousePress(bar,Qt::LeftButton,Qt::NoModifier,QPoint(3+int(length/2),bar->height()/2));
-  QTest::mouseMove(bar,QPoint(bar->width()-20,bar->height()/2),20);
-  QTest::mouseRelease(bar,Qt::LeftButton,Qt::NoModifier,QPoint(bar->width()-20,bar->height()/2));
+  auto palette=window.findChild<QWidget*>("paintOptions");
+  QVERIFY(palette && palette->isVisible());
+  QVERIFY(palette->geometry().bottom()<area->geometry().top());
+  QVERIFY(window.width()<=420);
+
+  QVERIFY(area->geometry().right()<window.findChild<Carousel*>()->geometry().left());
+  QCOMPARE(area->horizontalScrollBar()->maximum(),0);
+  auto bar=area->verticalScrollBar();QVERIFY(bar);QTRY_VERIFY(bar->isVisible());QVERIFY(bar->maximum()>0);
+  if(qEnvironmentVariableIsSet("HICS_SHOT_DIR")){
+    QTest::qWait(250);
+    window.grab().save(qEnvironmentVariable("HICS_SHOT_DIR")+"/narrow.png");
+  }
+  const QPoint start(bar->width()/2,15);
+  QTest::mousePress(bar,Qt::LeftButton,Qt::NoModifier,start);
+  QTest::mouseMove(bar,QPoint(start.x(),bar->height()-20),20);
+  QTest::mouseRelease(bar,Qt::LeftButton,Qt::NoModifier,QPoint(start.x(),bar->height()-20));
   QVERIFY2(bar->value()>0,"dragging the visible thumb did not scroll the tools");
+ }
+ void toolRailAdaptsToResize(){
+  Window window(QString{});
+  window.resize(1120,700);
+  window.show();
+  auto carousel=window.findChild<Carousel*>();
+  auto palette=window.findChild<QWidget*>("paintOptions");
+  auto rail=window.findChild<QScrollArea*>();
+  const auto demo=qEnvironmentVariable("PIG_STUMP_DEMO");
+  if(!demo.isEmpty()){
+   QVERIFY(carousel->add(demo));
+  } else {
+   QImage image(100,100,QImage::Format_RGB32);image.fill(Qt::white);
+   QVERIFY(carousel->addImage(image));
+  }
+  for(int w : {1120,480,1120}){
+   window.resize(w,700);
+   QTRY_COMPARE(window.width(),w);
+   QTRY_VERIFY(palette->geometry().bottom()<carousel->geometry().top());
+   QVERIFY(rail->geometry().right()<carousel->geometry().left());
+   QCOMPARE(rail->horizontalScrollBar()->maximum(),0);
+  }
+  if(!demo.isEmpty() && qEnvironmentVariableIsSet("HICS_SHOT_DIR")){
+   QTest::qWait(500);
+   window.grab().save(qEnvironmentVariable("HICS_SHOT_DIR")+"/editor.png");
+  }
  }
  void carouselKeepsOneWindowAndPagesWithKeys(){
   QTemporaryDir tmp;QVERIFY(tmp.isValid());
@@ -43,6 +115,34 @@ private slots:
   QTest::keyClick(carousel,Qt::Key_Right);QCOMPARE(carousel->current(),2);
   QTest::keyClick(carousel,Qt::Key_Right);QCOMPARE(carousel->current(),0);
   QTest::keyClick(carousel,Qt::Key_Left);QCOMPARE(carousel->current(),2);
+ }
+ void pastedImagesAreIndependentUnsavedDocuments(){
+  QTemporaryDir tmp;QVERIFY(tmp.isValid());
+  Carousel carousel;
+  carousel.setReducedMotion(true);
+  QImage image(100,60,QImage::Format_RGB32);
+  image.fill(Qt::red);
+  image.setDevicePixelRatio(2);
+  QVERIFY(carousel.addImage(image));
+  auto canvas=carousel.canvas();
+  QVERIFY(canvas->filePath().isEmpty());
+  QVERIFY(carousel.modified(0));
+  QCOMPARE(canvas->image().size(),image.size());
+  QCOMPARE(canvas->image().devicePixelRatio(),1.0);
+  QCOMPARE(image.devicePixelRatio(),2.0);
+  canvas->rotate(90);
+  QVERIFY(carousel.addImage(image));
+  QCOMPARE(carousel.count(),2);
+  QCOMPARE(carousel.current(),1);
+  QVERIFY(!carousel.addImage(QImage()));
+  QCOMPARE(carousel.count(),2);
+  QCOMPARE(carousel.current(),1);
+  QVERIFY(canvas->save(tmp.filePath("pasted.png")));
+  QVERIFY(!carousel.modified(1));
+  carousel.select(0,false);
+  QCOMPARE(canvas->image().size(),QSize(60,100));
+  QVERIFY(canvas->modified());
+  QVERIFY(canvas->filePath().isEmpty());
  }
  void independentEdits(){
   QTemporaryDir tmp;
