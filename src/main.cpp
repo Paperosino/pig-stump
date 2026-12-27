@@ -1,4 +1,5 @@
 #include "carousel.hpp"
+#include "reference.hpp"
 #include "editor.hpp"
 #include "expressivebutton.hpp"
 #include "motion.hpp"
@@ -193,7 +194,21 @@ public:
     hint->setAlignment(Qt::AlignCenter);
     bar->addStretch();
     bar->addStretch();
-    for (auto b : {ocr, copy, save, closeImage})
+    pin = iconButton(0xf10d, "Закрепить копию снимка поверх окон (Ctrl+P)");
+    connect(pin, &QPushButton::clicked, this, [this, iconFont, reduced] {
+      if (canvas->interacting() || canvas->image().isNull()) return;
+      if (referenceCount >= 8) {
+        status->setText("Уже закреплено 8 снимков. Закройте один из них.");
+        return;
+      }
+      auto reference = new ReferenceWindow(canvas->image(),screen(),palette(),iconFont,reduced);
+      ++referenceCount;
+      connect(reference,&QObject::destroyed,this,[this]{ --referenceCount; });
+      reference->show();
+      status->setText("Копия открыта · Колесо — размер · Esc — закрыть");
+      status->setToolTip(reference->toolTip());
+    });
+    for (auto b : {pin, ocr, copy, save, closeImage})
       actions->addWidget(b);
     actions->setContentsMargins(0, 2, 0, 0);
     bar->addLayout(actions);
@@ -508,6 +523,7 @@ public:
     shortcut(QKeySequence("Ctrl+-"), [minus] { minus->click(); });
     shortcut(QKeySequence("Ctrl+0"), [this] { canvas->fit(); });
     shortcut(QKeySequence("Ctrl+1"), [this] { canvas->actualSize(); });
+    shortcut(QKeySequence("Ctrl+P"), [this] { pin->click(); });
     shortcut(QKeySequence::Paste, [paste] { paste->click(); });
     shortcut(QKeySequence::New, [capture] { capture->click(); });
     shortcut(QKeySequence("Ctrl+Shift+N"), [requestCapture] { requestCapture(true); });
@@ -726,6 +742,9 @@ protected:
         return;
       }
     }
+    // A reference can keep the process alive after the editor closes.
+    if (referenceCount)
+      while (carousel->count()) carousel->removeCurrent();
     event->accept();
   }
 
@@ -861,7 +880,7 @@ private:
   void refresh() {
     const auto doc = canvas->document();
     const bool has = !doc.image.isNull();
-    for (auto b : {copy, save, closeImage})
+    for (auto b : {pin, copy, save, closeImage})
       b->setEnabled(has);
     ocr->setEnabled(has && !recognizing);
     zoomBar->setVisible(has);
@@ -869,6 +888,7 @@ private:
     toolsScroll->widget()->setEnabled(has);
     undoButton->setEnabled(!doc.undo.isEmpty());
     redoButton->setEnabled(!doc.redo.isEmpty());
+    status->setToolTip(doc.path);
     status->setText(has ? (doc.path.isEmpty() ? QString("Из буфера") : QFileInfo(doc.path).fileName()) +
                               (doc.modified() ? " · изменено" : "")
                         : "Откройте изображение");
@@ -878,7 +898,8 @@ private:
   }
   QList<ExpressiveButton *> swatches;
   bool recognizing = false;
-  ExpressiveButton *ocr, *copy, *save, *closeImage, *undoButton, *redoButton;
+  int referenceCount = 0;
+  ExpressiveButton *pin, *ocr, *copy, *save, *closeImage, *undoButton, *redoButton;
   QColor currentColor{"#ff5454"};
   QHBoxLayout *header, *paletteRow;
   QLabel *hintLabel;

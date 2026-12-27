@@ -152,8 +152,49 @@ private slots:
   }
   if(!demo.isEmpty() && qEnvironmentVariableIsSet("HICS_SHOT_DIR")){
    QTest::qWait(500);
-   window.grab().save(qEnvironmentVariable("HICS_SHOT_DIR")+"/editor.png");
+   const auto dir=qEnvironmentVariable("HICS_SHOT_DIR");
+   window.grab().save(dir+"/editor.png");
+   auto canvas=carousel->canvas();
+   auto annotate=[&](Qt::Key key,QPoint a,QPoint b){
+    QTest::keyClick(&window,key);
+    QTest::mousePress(canvas,Qt::LeftButton,{},canvas->mapFrom(&window,a));
+    QTest::mouseMove(canvas,canvas->mapFrom(&window,b));
+    QTest::mouseRelease(canvas,Qt::LeftButton,{},canvas->mapFrom(&window,b));
+   };
+   annotate(Qt::Key_S,{355,299},{889,632});
+   annotate(Qt::Key_L,{731,462},{905,636});
+   QTest::qWait(400);
+   window.grab().save(dir+"/detail.png");
   }
+ }
+ void referenceIsIndependent(){
+  Window window(QString{});
+  window.show();
+  auto carousel=window.findChild<Carousel*>();
+  QTemporaryDir tmp;
+  QImage image(600,400,QImage::Format_ARGB32_Premultiplied);
+  image.fill(Qt::cyan);
+  const auto file=tmp.filePath("reference.png");
+  QVERIFY(image.save(file));
+  QVERIFY(carousel->add(file));
+  QVERIFY(QTest::qWaitForWindowActive(&window));
+  carousel->canvas()->rotate(90);
+  const auto edited=carousel->canvas()->image();
+  QTest::keyClick(&window,Qt::Key_P,Qt::ControlModifier);
+  QPointer<ReferenceWindow> ref;
+  for (auto widget:QApplication::topLevelWidgets())
+   if(auto candidate=dynamic_cast<ReferenceWindow*>(widget)) ref=candidate;
+  QVERIFY(ref);
+  QVERIFY(ref->isVisible());
+  QVERIFY(!ref->parentWidget());
+  QCOMPARE(ref->image(),edited);
+  carousel->canvas()->undo();
+  QCOMPARE(ref->image(),edited);
+  QVERIFY(window.close());
+  QCOMPARE(carousel->count(),0);
+  QVERIFY(ref->isVisible());
+  ref->close();
+  QTRY_VERIFY(ref.isNull());
  }
  void galleryRemembersView(){
   Carousel carousel;
@@ -340,13 +381,18 @@ private slots:
   QVERIFY(carousel->modified(0));
   QMimeData mime;
   mime.setUrls({QUrl("https://example.invalid/photo.png")});
-  QDragEnterEvent remote(QPoint(5,5),Qt::CopyAction,&mime,Qt::LeftButton,{});
+#if QT_VERSION >= QT_VERSION_CHECK(6,12,0)
+  const QPointF dropPoint(5,5);
+#else
+  const QPoint dropPoint(5,5);
+#endif
+  QDragEnterEvent remote(dropPoint,Qt::CopyAction,&mime,Qt::LeftButton,{});
   QApplication::sendEvent(&window,&remote);
   QVERIFY(!remote.isAccepted());
   mime.setUrls({QUrl::fromLocalFile(first),QUrl::fromLocalFile(second),
                 QUrl::fromLocalFile(second),QUrl::fromLocalFile(tmp.filePath("missing.png")),
                 QUrl::fromLocalFile(third)});
-  QDragEnterEvent enter(QPoint(5,5),Qt::CopyAction,&mime,Qt::LeftButton,{});
+  QDragEnterEvent enter(dropPoint,Qt::CopyAction,&mime,Qt::LeftButton,{});
   QApplication::sendEvent(&window,&enter);
   QVERIFY(enter.isAccepted());
   QDropEvent drop({5,5},Qt::CopyAction|Qt::MoveAction,&mime,Qt::LeftButton,{});
